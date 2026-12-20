@@ -124,19 +124,32 @@ class EngineTest(unittest.TestCase):
         self.at(minutes=2)  # 1분 늦게 깨어남(2분 이내)
         self.assertEqual(len(self.rung), 1)
 
-    def test_unanswered_ring_reported_missed_on_restart(self):
+    def test_unanswered_ring_rerings_after_restart(self):
         self.daily(h=10, m=1)
         self.store.save()
         self.eng.tick()
         self.at(minutes=1)
         ring = self.rung[0]
-        # 응답 없이 프로그램 종료 -> 다시 실행
+        # 응답 없이 프로그램 종료 -> 30분 뒤 다시 실행: Android와 같이 다시 울린다
         store2 = Store(Path(self._tmp.name))
         store2.load()
         self.now = D(2026, 12, 21, 10, 30)
         eng2 = Engine(store2, lambda r: None, clock=lambda: self.now)
+        self.assertNotIn(ring, eng2.startup())
+        self.assertEqual(eng2.unanswered(), [ring])
+
+    def test_old_unanswered_ring_reported_missed_on_restart(self):
+        self.daily(h=10, m=1)
+        self.store.save()
+        self.eng.tick()
+        self.at(minutes=1)
+        ring = self.rung[0]
+        store2 = Store(Path(self._tmp.name))
+        store2.load()
+        self.now = D(2026, 12, 21, 23, 0)  # 12시간 넘게 지남
+        eng2 = Engine(store2, lambda r: None, clock=lambda: self.now)
         self.assertIn(ring, eng2.startup())
-        self.assertEqual(store2.state["pending"], [])
+        self.assertEqual(eng2.unanswered(), [])
 
     def test_answered_ring_not_reported_on_restart(self):
         self.daily(h=10, m=1)
@@ -148,6 +161,43 @@ class EngineTest(unittest.TestCase):
         store2.load()
         self.now = D(2026, 12, 21, 10, 30)
         self.assertEqual(Engine(store2, lambda r: None, clock=lambda: self.now).startup(), [])
+
+    def test_save_failure_in_tick_still_rings(self):
+        self.daily(h=10, m=1)
+        self.eng.tick()
+        from unittest import mock
+        with mock.patch.object(self.store, "save", side_effect=PermissionError("locked by antivirus")):
+            self.at(minutes=1)
+        self.assertEqual(len(self.rung), 1)
+
+    def test_idle_tick_does_not_write_state(self):
+        self.daily(h=18)
+        self.store.save()
+        (Path(self._tmp.name) / "state.json").unlink()
+        self.at(minutes=1)
+        self.assertFalse((Path(self._tmp.name) / "state.json").exists())
+
+    def test_enabling_repeat_chain_midcycle_skips_current_cycle(self):
+        t = Template(id="c", name="c", type="static_chain", enabled=False, snooze_min=5,
+                     anchor=Anchor([], 10, 0, True), steps=[Step("b", 1800)])
+        self.store.add(t)
+        self.now = D(2026, 12, 21, 10, 10)
+        self.eng.set_enabled("c", True)
+        self.eng.tick()
+        self.assertEqual(self.eng.next_ring_time(), D(2026, 12, 22, 10, 0))
+        self.now = D(2026, 12, 21, 10, 30)
+        self.eng.tick()
+        self.assertEqual(self.rung, [])
+
+    def test_snooze_on_disabled_template_is_dropped(self):
+        self.daily(h=10, m=1)
+        self.eng.tick()
+        self.at(minutes=1)
+        r = self.rung[0]
+        self.eng.set_enabled("day", False)
+        self.eng.snooze(r, 5)
+        self.assertEqual(self.store.state["snoozes"], [])
+        self.assertEqual(self.store.state["pending"], [])
 
     def test_disable_clears_snoozes(self):
         self.dynamic()

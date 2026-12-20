@@ -12,6 +12,7 @@ from .store import Store
 MAX_SLEEP = 60.0
 LOOKAHEAD = timedelta(days=8)
 MISSED_AFTER = timedelta(minutes=2)  # 이보다 늦게 처리되는 알람(절전 복귀 등)은 울리지 않고 "놓친 알람"으로
+PENDING_MAX_AGE = timedelta(hours=12)  # 응답 없는 알람을 다시 울리는 최대 기간(Android와 동일)
 
 
 class Engine:
@@ -69,21 +70,40 @@ class Engine:
     def _key(r: Ring) -> dict:
         return {"template_id": r.template_id, "index": r.index, "when": r.when.timestamp()}
 
-    def _unpend(self, r: Ring) -> None:
+    def _unpend(self, r: Ring) -> bool:
+        """대기 목록에서 뺀다. 없었으면 False(이미 처리했거나 템플릿을 끔)."""
         k = self._key(r)
+        before = len(self.store.state["pending"])
         self.store.state["pending"] = [p for p in self.store.state["pending"]
                                        if not (p["template_id"] == k["template_id"] and p["index"] == k["index"]
                                                and abs(p["when"] - k["when"]) < 0.5)]
+        return len(self.store.state["pending"]) < before
+
+    def _save(self, data: bool) -> None:
+        """엔진 스레드의 저장. 실패해도(백신이 파일을 잡고 있음 등) 알람은 계속 울린다."""
+        try:
+            self.store.save(data=data)
+        except OSError as e:
+            print(f"\n  ! 상태 저장 실패: {e} (알람은 계속 울립니다)")
+
+    def unanswered(self) -> list[Ring]:
+        """울렸지만 응답 없이 종료된 알람(12시간 이내) - 다시 울린다."""
+        with self.store.lock:
+            return [Ring(datetime.fromtimestamp(p["when"]), p["template_id"], p["index"])
+                    for p in self.store.state["pending"]]
 
     # ---- 공개 API ----
     def startup(self) -> list[Ring]:
         """꺼져 있던 동안 지나간 알람과, 울렸지만 응답 없이 종료된 알람을 울리지 않고 반환한다."""
         with self.store.lock:
-            missed, changed = self._collect(self.clock())
-            left = [Ring(datetime.fromtimestamp(p["when"]), p["template_id"], p["index"])
-                    for p in self.store.state["pending"] if self.store.get(p["template_id"]) is not None]
-            self.store.state["pending"] = []
-            self.store.save(data=changed)
+            now = self.clock()
+            missed, changed = self._collect(now)
+            cutoff = (now - PENDING_MAX_AGE).timestamp()
+            pend = [p for p in self.store.state["pending"] if self.store.get(p["template_id"]) is not None]
+            old = [p for p in pend if p["when"] < cutoff]
+            self.store.state["pending"] = [p for p in pend if p["when"] >= cutoff]
+            left = [Ring(datetime.fromtimestamp(p["when"]), p["template_id"], p["index"]) for p in old]
+            self._save(data=changed)
         return sorted(left + missed, key=lambda r: (r.when, r.index))
 
     def tick(self) -> float:
@@ -93,7 +113,8 @@ class Engine:
             fresh = [r for r in rings if now - r.when <= MISSED_AFTER]
             old = [r for r in rings if now - r.when > MISSED_AFTER]
             self.store.state["pending"] += [self._key(r) for r in fresh]
-            self.store.save(data=changed)
+            if rings or changed:  # 아무 일도 없으면 디스크에 쓰지 않는다(절전)
+                self._save(data=changed)
         if old and self.on_missed:
             self.on_missed(old)
         for r in fresh:
@@ -126,32 +147,37 @@ class Engine:
             if on and uses_base(t):
                 base = now if t.type == "dynamic_chain" else first_occurrence_after(t.anchor, now)
                 bases[tid] = base.timestamp()
+            elif on:  # 반복 알람: 켠 시각을 기록해 이미 시작된 회차의 남은 체인은 울리지 않게
+                bases[tid] = now.timestamp()
             else:
                 bases.pop(tid, None)
             if not on:
                 self.store.state["snoozes"] = [s for s in self.store.state["snoozes"]
                                                if s["template_id"] != tid]
-            self.store.save()
+                self.store.state["pending"] = [p for p in self.store.state["pending"]
+                                               if p["template_id"] != tid]
+            self._save(data=True)
         self.wake()
 
     def snooze(self, ring: Ring, minutes: int) -> None:
         if not (isinstance(minutes, int) and 1 <= minutes <= 30):
             raise ValueError("미루기 시간은 1~30분이어야 합니다.")
         with self.store.lock:
-            self._unpend(ring)
+            if not self._unpend(ring):
+                return  # 이미 처리했거나 템플릿을 꺼서 대기 목록에 없음
             now = self.clock()
             due = now + timedelta(minutes=minutes)
             self.store.state["snoozes"].append(
                 {"template_id": ring.template_id, "index": ring.index, "due": due.timestamp()})
             self.store.add_log(ring.template_id, ring.index, "snooze", now.timestamp())
-            self.store.save(data=False)
+            self._save(data=False)
         self.wake()
 
     def complete(self, ring: Ring) -> None:
         with self.store.lock:
             self._unpend(ring)
             self.store.add_log(ring.template_id, ring.index, "done", self.clock().timestamp())
-            self.store.save(data=False)
+            self._save(data=False)
 
     def wake(self) -> None:
         self._wake.set()

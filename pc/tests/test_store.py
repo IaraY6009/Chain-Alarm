@@ -65,6 +65,57 @@ class StoreTest(unittest.TestCase):
         s2.load()
         self.assertEqual(s2.state["pending"], [{"template_id": "x", "index": 0, "when": 1.0}])
 
+    def test_read_error_is_not_treated_as_corruption(self):
+        s = Store(self.dir)
+        s.load()
+        s.add(sample())
+        s.save()
+        from unittest import mock
+        from chainalarm.store import StoreReadError
+        with mock.patch("pathlib.Path.read_text", side_effect=PermissionError("locked")), \
+                mock.patch("time.sleep"):
+            with self.assertRaises(StoreReadError):
+                Store(self.dir).load()
+        s2 = Store(self.dir)
+        s2.load()
+        self.assertEqual(len(s2.templates), 1)
+
+    def test_failed_backup_blocks_data_overwrite(self):
+        (self.dir / "data.json").write_text("{", encoding="utf-8")
+        from unittest import mock
+        import chainalarm.store as st
+        with mock.patch.object(st.os, "replace", side_effect=OSError("locked")), \
+                mock.patch.object(st.shutil, "copyfile", side_effect=OSError("locked")):
+            s = Store(self.dir)
+            s.load()
+        self.assertEqual(s.recovered, [])
+        self.assertTrue(s.data_readonly)
+        s.save()
+        self.assertEqual((self.dir / "data.json").read_text(encoding="utf-8"), "{")
+
+    def test_import_accepts_utf8_bom(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "bom.json"
+        p.write_text(json.dumps({"schema": 1, "templates": [sample().to_dict()]}), encoding="utf-8-sig")
+        self.assertEqual(s.import_json(p), 1)
+
+    def test_import_rejects_newer_schema(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "new.json"
+        p.write_text(json.dumps({"schema": 2, "templates": []}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            s.import_json(p)
+
+    def test_import_deeply_nested_is_value_error(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "deep.json"
+        p.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            s.import_json(p)
+
     def test_second_corruption_keeps_first_backup(self):
         for content in ("{", "["):
             (self.dir / "data.json").write_text(content, encoding="utf-8")

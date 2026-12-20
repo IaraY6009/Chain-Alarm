@@ -52,6 +52,38 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.app.player.calls[-1], "stop")
         self.assertEqual(self.app.player.calls.count("stop"), 1)
 
+    def test_alarm_during_prompt_does_not_autocomplete_previous(self):
+        r1 = Ring(datetime(2026, 12, 21, 8), "t", 0)
+        r2 = Ring(datetime(2026, 12, 21, 8, 1), "t", 0)
+        self.app.on_ring(r1)
+        answers = iter(["", "2", "", "1"])  # 새 알람 안내를 보고 Enter -> 다시 물음 -> 미루기(기본) / r2 완료
+
+        def fake_input(prompt):
+            if not hasattr(fake_input, "fired"):
+                fake_input.fired = True
+                self.app.on_ring(r2)  # 첫 알람 질문 중에 두 번째 알람
+            return next(answers)
+
+        with mock.patch("builtins.input", fake_input), mock.patch.object(ui, "_bring_to_front"), \
+                mock.patch.object(self.app.engine, "complete") as complete, \
+                mock.patch.object(self.app.engine, "snooze") as snooze:
+            self.app.handle_alarms()
+        snooze.assert_called_once_with(r1, 5)
+        complete.assert_called_once_with(r2)
+
+    def test_unanswered_alarm_sound_stops_after_timeout(self):
+        self.app.SILENCE_AFTER = 0.05
+        self.app.on_ring(Ring(datetime(2026, 12, 21, 8), "t", 0))
+        import time
+        time.sleep(0.3)
+        self.assertEqual(self.app.player.calls[-1], "stop")
+        self.assertFalse(self.app.alarms.empty())  # 알람 자체는 응답을 기다린다
+
+    def test_parse_int_korean_message(self):
+        with self.assertRaises(ValueError) as cm:
+            ui.parse_int("abc")
+        self.assertIn("숫자", str(cm.exception))
+
     def test_update_stops_engine_and_skips_final_save(self):
         self.app.update = updater.Release("9.9.9", "u", 100)
         with mock.patch.object(updater, "is_frozen", return_value=True), \

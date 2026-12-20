@@ -57,7 +57,10 @@ def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get) ->
         raise RuntimeError("내려받은 파일이 비어 있습니다.")
     if data[:2] != b"MZ" or (rel.size and len(data) != rel.size):
         raise RuntimeError("내려받은 파일이 올바른 실행 파일이 아닙니다. 잠시 후 다시 시도하세요.")
-    new.write_bytes(data)
+    with open(new, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())  # 교체 직후 전원이 꺼져도 잘린 exe가 남지 않게
     if old.exists():
         old.unlink()
     os.replace(exe, old)  # 실행 중인 exe도 이름 변경은 가능

@@ -23,13 +23,17 @@ def _is_int(v) -> bool:
 
 
 def _bool(d: dict, key: str, default: bool) -> bool:
-    v = d.get(key, default)
+    v = d.get(key)
+    if v is None:  # 없거나 null이면 기본값 (Android와 동일)
+        return default
     _req(isinstance(v, bool), f"'{key}' 값은 true/false여야 합니다.")
     return v
 
 
 def _str(d: dict, key: str, default: str = "") -> str:
-    v = d.get(key, default)
+    v = d.get(key)
+    if v is None:
+        return default
     _req(isinstance(v, str), f"'{key}' 형식이 올바르지 않습니다.")
     return v
 
@@ -50,7 +54,8 @@ class Anchor:
     @classmethod
     def from_dict(cls, d: dict) -> "Anchor":
         _req(isinstance(d, dict), "anchor 형식이 올바르지 않습니다.")
-        days = d.get("days", [])
+        days = d.get("days")
+        days = [] if days is None else days
         _req(isinstance(days, list) and all(_is_int(x) and 0 <= x <= 6 for x in days),
              "요일은 0(월)~6(일) 사이여야 합니다.")
         h, m = d.get("hour"), d.get("minute")
@@ -105,10 +110,12 @@ class Template:
         _req(isinstance(d, dict), "템플릿 형식이 올바르지 않습니다.")
         t = d.get("type")
         _req(t in TYPES, f"알 수 없는 템플릿 종류입니다: {t}")
-        sn = d.get("snooze_min", 5)
+        sn = d.get("snooze_min")
+        sn = 5 if sn is None else sn
         _req(_is_int(sn) and 1 <= sn <= 30, "미루기 시간은 1~30분이어야 합니다.")
         anchor = Anchor.from_dict(d["anchor"]) if d.get("anchor") is not None else None
-        steps_raw = d.get("steps", [])
+        steps_raw = d.get("steps")
+        steps_raw = [] if steps_raw is None else steps_raw
         _req(isinstance(steps_raw, list), "steps 형식이 올바르지 않습니다.")
         steps = [Step.from_dict(s) for s in steps_raw]
         if t == "dynamic_chain":

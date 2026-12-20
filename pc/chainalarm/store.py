@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -12,6 +13,10 @@ from .model import Template, new_id
 
 SCHEMA = 1
 LOG_MAX = 200
+
+
+class StoreReadError(Exception):
+    """파일이 있는데 읽을 수 없음(다른 프로그램이 잠금 등). 손상과 달리 덮어쓰면 안 된다."""
 
 
 def default_dir() -> Path:
@@ -71,6 +76,9 @@ def _valid_state(st) -> bool:
 def parse_templates(doc) -> list[Template]:
     if not isinstance(doc, dict) or not isinstance(doc.get("templates"), list):
         raise ValueError("Chain Alarm 템플릿 파일 형식이 아닙니다.")
+    schema = doc.get("schema", SCHEMA)
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema > SCHEMA:
+        raise ValueError("더 새로운 버전에서 만든 파일입니다. 앱을 업데이트한 뒤 다시 시도하세요.")
     return [Template.from_dict(d) for d in doc["templates"]]
 
 
@@ -81,21 +89,35 @@ class Store:
         self.state: dict = _empty_state()
         self.lock = threading.RLock()
         self.recovered: list[Path] = []  # 손상되어 백업한 파일 (UI가 알림)
+        self.data_readonly = False  # 손상된 data.json을 백업하지 못함 -> 덮어쓰지 않는다
 
     @property
     def sounds_dir(self) -> Path:
         return self.dir / "sounds"
 
     def _load_file(self, name: str, parse):
-        """파일을 읽어 parse한다. 없으면 None. 읽기/검증에 실패하면 백업하고 None."""
+        """파일을 읽어 parse한다. 없으면 None. 내용이 손상되었으면 백업하고 None.
+        읽기 자체가 안 되면(잠금 등) StoreReadError: 덮어써서 데이터를 잃지 않도록."""
         path = self.dir / name
         if not path.exists():
             return None
+        for attempt in range(3):
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+                break
+            except OSError as e:
+                err = e
+                time.sleep(0.5)
+        else:
+            raise StoreReadError(f"{path} 파일을 읽을 수 없습니다: {err}")
         try:
-            return parse(json.loads(path.read_text(encoding="utf-8")))
-        except (ValueError, OSError, TypeError, KeyError, AttributeError):
+            return parse(json.loads(text))
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             bak = _backup(path)
-            self.recovered.append(bak or path)
+            if bak is not None:
+                self.recovered.append(bak)
+            elif name == "data.json":
+                self.data_readonly = True
             return None
 
     def load(self) -> None:
@@ -115,7 +137,7 @@ class Store:
         """data=False면 실행 상태(state.json)만 저장한다."""
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
-            if data:
+            if data and not self.data_readonly:
                 _write_atomic(self.dir / "data.json", self._doc())
             _write_atomic(self.dir / "state.json", self.state)
 
@@ -146,10 +168,15 @@ class Store:
 
     def import_json(self, path: Path) -> int:
         try:
-            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+            doc = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as e:
             raise ValueError(f"파일을 읽을 수 없습니다: {e}") from e
-        new = parse_templates(doc)
+        except RecursionError:
+            raise ValueError("파일 구조가 너무 깊어 읽을 수 없습니다.") from None
+        try:
+            new = parse_templates(doc)
+        except RecursionError:
+            raise ValueError("파일 구조가 너무 깊어 읽을 수 없습니다.") from None
         with self.lock:
             ids = {t.id for t in self.templates}
             for t in new:
