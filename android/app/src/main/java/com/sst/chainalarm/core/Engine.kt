@@ -60,7 +60,9 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
     /** 응답을 기다리는 알람(울린 순서). */
     fun pending(): List<Ring> = store.state.pending.sortedBy { it.time }.map { it.toRing() }
 
-    private fun PendingRing.matches(r: Ring) = templateId == r.templateId && index == r.index && Math.abs(time - epoch(r.time)) < 0.5
+    // 서머타임이 끝나 같은 시각이 두 번 있는 경우 epoch(r.time)이 다른 쪽을 가리킬 수 있어 로컬 시각으로도 비교한다
+    private fun PendingRing.matches(r: Ring) = templateId == r.templateId && index == r.index &&
+        (Math.abs(time - epoch(r.time)) < 0.5 || fromEpoch(time) == r.time)
     private fun PendingRing.toRing() = Ring(fromEpoch(time), templateId, index)
 
     /** 대기 목록에서 해당 알람을 뺀다. 없으면 false(이미 처리됨). */
@@ -84,16 +86,22 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
         if (on && usesBase(t)) {
             val b = if (t.type == "dynamic_chain") now else firstOccurrenceAfter(t.anchor!!, now)
             store.state.bases[id] = epoch(b)
+        } else if (on) {
+            // 반복 알람: 켠 시각을 기록해 이미 시작된 회차의 남은 체인은 울리지 않게 한다
+            store.state.bases[id] = epoch(now)
         } else {
             store.state.bases.remove(id)
         }
-        if (!on) store.state.snoozes.removeAll { it.templateId == id }
+        if (!on) {
+            store.state.snoozes.removeAll { it.templateId == id }
+            store.state.pending.removeAll { it.templateId == id }
+        }
         store.save()
     }
 
     fun snooze(ring: Ring, minutes: Int) {
         require(minutes in 1..30) { "미루기 시간은 1~30분이어야 합니다." }
-        take(ring)
+        if (!take(ring)) return // 이미 처리했거나 템플릿을 꺼서 대기 목록에 없음
         val now = clock()
         store.state.snoozes.add(Snooze(ring.templateId, ring.index, epoch(now.plusMinutes(minutes.toLong()))))
         store.addLog(ring.templateId, ring.index, "snooze", epoch(now))

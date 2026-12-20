@@ -39,6 +39,9 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
     var snooze by remember { mutableIntStateOf(initial?.snoozeMin ?: 5) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // 새 템플릿: 저장 후 바로 켤지(동적 체인은 켜는 순간 시작되므로 기본 꺼짐)
+    var enableNow by remember { mutableStateOf<Boolean?>(null) }
+    val enableAfterSave = enableNow ?: (type != "dynamic_chain")
 
     fun save() {
         try {
@@ -51,19 +54,22 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
                 }
                 Step(d.label.trim(), sec, d.sound, d.enabled)
             }
-            val t = Template(
-                id = initial?.id ?: newId(), name = name.trim(), type = type, enabled = initial?.enabled ?: false,
+            val draft = Template(
+                id = initial?.id ?: newId(), name = name.trim(), type = type, enabled = false,
                 snoozeMin = snooze, anchor = anchor, steps = parsed,
             ).validated()
             Repo.use(ctx) { s, e ->
                 if (initial == null) {
-                    s.add(t)
+                    s.add(draft)
                     s.save()
-                    e.setEnabled(t.id, true)
+                    if (enableAfterSave) e.setEnabled(draft.id, true)
                 } else {
+                    // 편집하는 동안 체인이 끝나 자동으로 꺼졌을 수 있으므로 저장 시점의 켜짐 상태를 쓴다
+                    val cur = s.get(draft.id) ?: return@use
+                    val t = draft.copy(enabled = cur.enabled)
                     s.replace(t)
                     s.save()
-                    if (t.enabled && (t.type != initial.type || t.anchor != initial.anchor)) e.setEnabled(t.id, true)
+                    if (t.enabled && scheduleChanged(cur, t)) e.setEnabled(t.id, true)
                 }
             }
             AlarmScheduler.reschedule(ctx)
@@ -82,7 +88,7 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
             actions = { TextButton(onClick = { save() }) { Text("저장", color = Color.White) } },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(pad).imePadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TYPES.forEach { k ->
                     FilterChip(selected = type == k, onClick = { type = k }, label = { Text(TYPE_NAMES[k]!!) })
@@ -145,6 +151,12 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
             Text("미루기 기본 시간: ${snooze}분", style = MaterialTheme.typography.titleMedium)
             Slider(value = snooze.toFloat(), onValueChange = { snooze = it.toInt().coerceIn(1, 30) }, valueRange = 1f..30f, steps = 28)
 
+            if (initial == null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(enableAfterSave, { enableNow = it })
+                    Text(if (type == "dynamic_chain") "  저장하고 바로 체인 시작" else "  저장하고 바로 켜기")
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("저장") }
             if (initial != null) {

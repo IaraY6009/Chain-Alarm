@@ -55,6 +55,22 @@ class UpdaterTest(unittest.TestCase):
             cleanup_old(exe)
             self.assertFalse((Path(d) / "ChainAlarm.exe.old").exists())
 
+    def test_digest_is_read_and_verified(self):
+        import hashlib
+        good = hashlib.sha256(EXE).hexdigest()
+        body = {"tag_name": "v2.0.0", "assets": [{"name": "ChainAlarm.exe", "browser_download_url": URL,
+                                                  "size": len(EXE), "digest": "sha256:" + good}]}
+        rel = check("1.0.0", lambda url: json.dumps(body).encode())
+        self.assertEqual(rel.sha256, good)
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "ChainAlarm.exe"
+            exe.write_bytes(b"old")
+            bad = Release("2.0.0", URL, len(EXE), "0" * 64)
+            with mock.patch.object(updater.subprocess, "Popen") as popen, self.assertRaises(RuntimeError):
+                apply(bad, exe, fetch=lambda url: EXE)
+            self.assertEqual(exe.read_bytes(), b"old")
+            popen.assert_not_called()
+
     def test_apply_empty_download_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
             exe = Path(d) / "ChainAlarm.exe"

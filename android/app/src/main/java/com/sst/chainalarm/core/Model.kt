@@ -52,7 +52,7 @@ data class Anchor(
 
     companion object {
         fun fromJson(d: JSONObject): Anchor {
-            val arr = if (d.has("days")) {
+            val arr = if (d.has("days") && !d.isNull("days")) {
                 val raw = d.get("days")
                 req(raw is JSONArray, "요일(days)은 목록이어야 합니다.")
                 raw as JSONArray
@@ -146,4 +146,14 @@ data class Template(
             )
         }
     }
+}
+
+/** 울리는 시각에 영향을 주는 변경인지(이름/라벨/알람음 변경은 해당 없음). */
+fun scheduleChanged(old: Template, new: Template): Boolean {
+    if (old.type != new.type) return true
+    val a = old.anchor
+    val b = new.anchor
+    if ((a == null) != (b == null)) return true
+    return a != null && b != null &&
+        (a.days != b.days || a.hour != b.hour || a.minute != b.minute || a.repeat != b.repeat)
 }

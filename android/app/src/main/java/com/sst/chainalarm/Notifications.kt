@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.sst.chainalarm.core.Ring
+import com.sst.chainalarm.core.epoch
 import java.time.format.DateTimeFormatter
 
 object Notifications {
@@ -89,8 +90,9 @@ object Notifications {
             .setAutoCancel(true)
             .build()
         try {
-            // 이전 "놓친 알람" 알림을 덮어쓰지 않도록 매번 다른 id 사용
-            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (System.currentTimeMillis() / 1000 % 100000).toInt(), n)
+            // 다른 "놓친 알람" 알림은 덮어쓰지 않고, 같은 알람을 다시 알릴 때는 같은 알림을 갱신한다
+            val key = rings.firstOrNull()?.let { epoch(it.time).toLong() } ?: (System.currentTimeMillis() / 1000)
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (key % 100000).toInt(), n)
         } catch (_: SecurityException) {
         }
     }

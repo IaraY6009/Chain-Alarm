@@ -38,7 +38,6 @@ class ModelStoreTest {
             { it.put("type", "dynamic_chain"); it.put("steps", org.json.JSONArray()) },
             { it.getJSONObject("anchor").put("hour", 8.0) },
             { it.getJSONObject("anchor").put("days", "0,1") },
-            { it.getJSONObject("anchor").put("days", JSONObject.NULL) },
             { it.put("name", 123) },
         )
         mutations.forEachIndexed { i, m ->
@@ -202,5 +201,52 @@ class ModelStoreTest {
     }
   ]
 }"""
+    }
+
+    @Test fun nullOptionalFieldsUseDefaults() {
+        val d = JSONObject(sample().toJson().toString())
+        d.put("name", JSONObject.NULL).put("enabled", JSONObject.NULL).put("snooze_min", JSONObject.NULL)
+        d.getJSONObject("anchor").put("days", JSONObject.NULL).put("repeat", JSONObject.NULL).put("label", JSONObject.NULL)
+        d.getJSONArray("steps").getJSONObject(0).put("label", JSONObject.NULL).put("enabled", JSONObject.NULL)
+        val t = Template.fromJson(d)
+        assertEquals(emptyList<Int>(), t.anchor!!.days)
+        assertTrue(t.anchor!!.repeat)
+        assertEquals(5, t.snoozeMin)
+        assertFalse(t.enabled)
+        assertTrue(t.steps[0].enabled)
+    }
+
+    @Test fun importAcceptsUtf8Bom() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        val text = "\uFEFF" + JSONObject().put("schema", 1).put("templates", org.json.JSONArray(listOf(sample().toJson()))).toString()
+        assertEquals(1, s.importJson(text))
+    }
+
+    @Test fun importRejectsNewerSchema() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        val text = JSONObject().put("schema", 2).put("templates", org.json.JSONArray(listOf(sample().toJson()))).toString()
+        try {
+            s.importJson(text); fail()
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("새로운 버전"))
+        }
+    }
+
+    @Test fun deeplyNestedJsonIsIllegalArgument() {
+        try {
+            parseTemplates("{\"templates\":" + "[".repeat(200_000))
+            fail()
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test fun scheduleChangedIgnoresLabelAndSound() {
+        val t = sample()
+        val a = t.anchor!!
+        assertFalse(scheduleChanged(t, t.copy(anchor = a.copy(label = "x", sound = "y.wav"), name = "n")))
+        assertTrue(scheduleChanged(t, t.copy(anchor = a.copy(hour = 9))))
+        assertTrue(scheduleChanged(t, t.copy(anchor = a.copy(days = listOf(1)))))
+        assertTrue(scheduleChanged(t, t.copy(anchor = a.copy(repeat = false))))
+        assertTrue(scheduleChanged(t, t.copy(type = "static")))
     }
 }
