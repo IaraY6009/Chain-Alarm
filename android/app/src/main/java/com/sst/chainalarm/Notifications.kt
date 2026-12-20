@@ -1,0 +1,80 @@
+package com.sst.chainalarm
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.sst.chainalarm.core.Ring
+import java.time.format.DateTimeFormatter
+
+object Notifications {
+    const val CH_ALARM = "alarm"
+    const val CH_MISSED = "missed"
+    const val ID_RING = 1
+    const val ID_MISSED = 2
+    private val fmt = DateTimeFormatter.ofPattern("M/d HH:mm:ss")
+
+    fun ensureChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_ALARM, "알람", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "울리는 알람"
+            setSound(null, null) // 소리는 RingService가 직접 재생
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        nm.createNotificationChannel(NotificationChannel(CH_MISSED, "놓친 알람", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    fun labelOf(ctx: Context, ring: Ring): Triple<String, String, Int> = Repo.use(ctx) { s, _ ->
+        val t = s.get(ring.templateId) ?: return@use Triple("(삭제된 템플릿)", "", 5)
+        val a = t.alarms().getOrNull(ring.index)
+        Triple(t.name, a?.label ?: "", t.snoozeMin)
+    }
+
+    fun ringing(ctx: Context, ring: Ring): Notification {
+        ensureChannels(ctx)
+        val (name, label, snooze) = labelOf(ctx, ring)
+        val full = PendingIntent.getActivity(
+            ctx, 10, Intent(ctx, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(ctx, CH_ALARM)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("[$name] $label")
+            .setContentText("${ring.time.format(fmt)} 알람")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(full)
+            .setFullScreenIntent(full, true)
+            .addAction(0, "완료", RingService.actionIntent(ctx, RingService.ACT_DONE, 0))
+            .addAction(0, "${snooze}분 미루기", RingService.actionIntent(ctx, RingService.ACT_SNOOZE, snooze))
+            .build()
+    }
+
+    fun missed(ctx: Context, rings: List<Ring>) {
+        ensureChannels(ctx)
+        val lines = rings.takeLast(10).map {
+            val (name, label, _) = labelOf(ctx, it)
+            "${it.time.format(fmt)}  [$name] $label"
+        }
+        val open = PendingIntent.getActivity(ctx, 11, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, CH_MISSED)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("놓친 알람 ${rings.size}개")
+            .setContentText(lines.firstOrNull() ?: "")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED, n)
+        } catch (_: SecurityException) {
+        }
+    }
+}
