@@ -7,12 +7,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -39,6 +44,13 @@ class RingService : Service() {
         private const val EX_TID = "tid"
         private const val EX_INDEX = "index"
         private const val EX_MIN = "minutes"
+
+        /** 응답이 없으면 이 시간 뒤 소리/진동만 끈다(알림과 응답 화면은 남음). */
+        private const val SILENCE_AFTER_MS = 10 * 60_000L
+
+        /** 서비스가 살아 있는지(시스템이 죽였으면 확인 알람이 다시 시작한다). */
+        @Volatile var running = false
+            private set
 
         private val _current = MutableStateFlow<Ring?>(null)
         /** 지금 응답을 기다리는 알람(RingActivity가 관찰). */
@@ -69,11 +81,17 @@ class RingService : Service() {
     private var playingFor: Ring? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastStartId = 0
+    private var focus: AudioFocusRequest? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val silence = Runnable { silenceNow() }
+    private var silenced = false
+    private var lastCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ChainAlarm:ring").apply { acquire(30 * 60_000L) }
     }
@@ -128,7 +146,9 @@ class RingService : Service() {
         val all = Repo.use(this) { _, e -> e.pending() }
         val head = all.firstOrNull() ?: return stopAll()
         startFg(Notifications.ringing(this, head))
-        if (playingFor != head) play(head)
+        // 자동으로 소리를 끈 뒤에 새 알람이 오면 다시 울린다
+        if (playingFor != head || (silenced && all.size > lastCount)) play(head)
+        lastCount = all.size
         _current.value = head
         _pending.value = all.size
         // 화면이 켜져 있을 때는 전체 화면 알림 대신 알림만 뜨므로 직접 열기도 시도(백그라운드면 시스템이 막음)
@@ -151,9 +171,14 @@ class RingService : Service() {
 
     private fun play(r: Ring) {
         stopSound()
+        silenced = false
         playingFor = r
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        // 음악/영상 재생 중이면 잠시 멈추게 한다
+        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).build().also {
+            getSystemService(AudioManager::class.java).requestAudioFocus(it)
+        }
         val sources = listOfNotNull(soundUri(r), Uri.fromFile(Sounds.ensureDefault(Repo.use(this) { s, _ -> s.soundsDir })))
         for (src in sources) {
             try {
@@ -170,7 +195,20 @@ class RingService : Service() {
                 player = null
             }
         }
-        vibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0))
+        val effect = VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
+        // 알람 용도로 진동해야 방해 금지/무음 설정에서도 알람 규칙을 따른다
+        if (Build.VERSION.SDK_INT >= 33) vibrator().vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        else @Suppress("DEPRECATION") vibrator().vibrate(effect, attrs)
+        handler.removeCallbacks(silence)
+        handler.postDelayed(silence, SILENCE_AFTER_MS)
+    }
+
+    /** 소리/진동만 끈다. playingFor는 유지해 같은 알람을 다시 울리지 않는다. */
+    private fun silenceNow() {
+        val r = playingFor
+        stopSound()
+        playingFor = r
+        silenced = true
     }
 
     private fun vibrator(): Vibrator =
@@ -188,6 +226,9 @@ class RingService : Service() {
         player = null
         playingFor = null
         vibrator().cancel()
+        handler.removeCallbacks(silence)
+        focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
+        focus = null
     }
 
     private fun stopAll() {
@@ -199,6 +240,7 @@ class RingService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         stopSound()
         _current.value = null
         wakeLock?.let { if (it.isHeld) it.release() }

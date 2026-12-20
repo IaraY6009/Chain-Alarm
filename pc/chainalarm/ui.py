@@ -14,7 +14,8 @@ from .engine import Engine
 from .model import MAX_OFFSET_SEC, TYPE_NAMES, Anchor, Step, Template, new_id
 from .schedule import Ring, uses_base
 from .sound import Player, add_sound, ensure_default, list_sounds, resolve
-from .store import Store, default_dir
+from .instance import SingleInstance
+from .store import Store, StoreReadError, default_dir
 
 DAY_NAMES = "월화수목금토일"
 LINE = "=" * 44
@@ -45,6 +46,13 @@ def parse_duration(s: str) -> int:
     if total > MAX_OFFSET_SEC:
         raise ValueError("간격은 최대 7일(168시간)입니다.")
     return total
+
+
+def parse_int(s: str) -> int:
+    try:
+        return int(s.strip())
+    except ValueError:
+        raise ValueError("숫자를 입력하세요.") from None
 
 
 def parse_days(s: str) -> list[int]:
@@ -105,10 +113,28 @@ class App:
         self.store = store
         self.alarms: "queue.Queue[Ring]" = queue.Queue()
         self.player = Player()
-        self.engine = Engine(store, self.on_ring)
+        self.engine = Engine(store, self.on_ring, on_missed=self.on_missed, on_error=self._print_async)
         self.update: updater.Release | None = None
         self._prompt = ""
         self._out = threading.Lock()
+        self._sound = threading.Lock()  # 알람 도착(on_ring)과 소리 끄기(handle_alarms) 사이 경합 방지
+        self.stop = threading.Event()
+        self.skip_final_save = False
+        self._silencer: threading.Timer | None = None
+
+    SILENCE_AFTER = 600  # 응답이 없으면 10분 뒤 소리만 끈다(알람은 화면에 남음)
+
+    def _silence(self) -> None:
+        with self._sound:
+            self.player.stop()
+
+    def _print_async(self, text: str) -> None:
+        """엔진 스레드가 콘솔 출력(빠른 편집 모드로 멈출 수 있음)에 막히지 않게 따로 출력한다."""
+        def out():
+            with self._out:
+                print(text)
+                print(self._prompt, end="", flush=True)
+        threading.Thread(target=out, daemon=True).start()
 
     # ----- 알람 처리 -----
     def _label(self, ring: Ring) -> tuple[str, str, str | None, int]:
@@ -121,26 +147,54 @@ class App:
         _, label, sound, _ = alarms[ring.index]
         return t.name, label, sound, t.snooze_min
 
+    def on_missed(self, rings: list[Ring]) -> None:  # 엔진 스레드(절전 복귀 등)
+        lines = [f"\n\n  ! 놓친 알람 {len(rings)}개 (PC가 절전 상태였거나 응답이 늦었습니다):"]
+        for r in rings[-20:]:
+            name, label, _, _ = self._label(r)
+            lines.append(f"    - {format_time(r.when)}  [{name}] {label}")
+        self._print_async("\n".join(lines))
+
     def on_ring(self, ring: Ring) -> None:  # 엔진 스레드에서 호출
-        self.alarms.put(ring)
         name, label, sound, _ = self._label(ring)
-        self.player.play_loop(resolve(self.store.sounds_dir, sound))
-        with self._out:
-            print(f"\n\n  ****  알람!  [{name}] {label}  ({ring.when:%H:%M:%S})  ****")
-            print("  Enter를 눌러 응답하세요.\n")
-            print(self._prompt, end="", flush=True)
+        with self._sound:
+            self.alarms.put(ring)
+            self.player.play_loop(resolve(self.store.sounds_dir, sound))
+            if self._silencer:
+                self._silencer.cancel()
+            self._silencer = threading.Timer(self.SILENCE_AFTER, self._silence)
+            self._silencer.daemon = True
+            self._silencer.start()
+        self._print_async(f"\n\n  ****  알람!  [{name}] {label}  ({ring.when:%H:%M:%S})  ****\n"
+                          "  Enter를 눌러 응답하세요.\n")
         _bring_to_front()
 
     def handle_alarms(self) -> None:
         while True:
-            try:
+            with self._sound:
+                if self.alarms.empty():
+                    self.player.stop()  # 큐가 빈 것을 확인한 같은 잠금 안에서 끈다
+                    if self._silencer:
+                        self._silencer.cancel()
+                    return
                 ring = self.alarms.get_nowait()
-            except queue.Empty:
-                break
+            try:
+                self._respond(ring)
+            except BaseException:
+                # Ctrl+C 등으로 응답이 끊기면 알람을 큐 앞에 되돌려 다시 응답할 수 있게 한다
+                with self._sound:
+                    self.alarms.queue.appendleft(ring)
+                raise
+
+    def _respond(self, ring: Ring) -> None:
             name, label, _, snooze_default = self._label(ring)
             print(f"\n{LINE}\n  알람: [{name}] {label}\n  울린 시각: {format_time(ring.when)}")
             while True:
+                before = self.alarms.qsize()
                 c = self._raw(f"  1) 완료   2) 미루기 ({snooze_default}분)   [Enter=완료] > ").strip()
+                if c == "" and self.alarms.qsize() > before:
+                    # 질문 중에 새 알람이 와서 그 안내를 보고 누른 Enter일 수 있다: 이 알람을 완료하지 않고 다시 묻는다
+                    print(f"\n  새 알람이 도착했습니다. 먼저 이 알람 [{name}] {label}에 응답하세요.")
+                    continue
                 if c in ("", "1"):
                     self.engine.complete(ring)
                     print("  완료 처리했습니다.")
@@ -154,10 +208,10 @@ class App:
                         break
                     except ValueError:
                         print("  1~30 사이 숫자를 입력하세요.")
-        self.player.stop()
 
     # ----- 입력 -----
     def _raw(self, prompt: str) -> str:
+        self._prompt = prompt
         try:
             return input(prompt)
         except EOFError:
@@ -191,7 +245,7 @@ class App:
             print("  템플릿이 없습니다.")
             return None
         self.print_list()
-        n = self.ask_parse("  템플릿 번호 (Enter=취소) > ", int, allow_empty=True)
+        n = self.ask_parse("  템플릿 번호 (Enter=취소) > ", parse_int, allow_empty=True)
         if n is None:
             return None
         if not 1 <= n <= len(self.store.templates):
@@ -204,7 +258,7 @@ class App:
         if not sounds:
             return None
         print("  알람음: 0) 기본음  " + "  ".join(f"{i}) {s}" for i, s in enumerate(sounds, 1)))
-        n = self.ask_parse("  알람음 번호 (Enter=기본음) > ", int, allow_empty=True)
+        n = self.ask_parse("  알람음 번호 (Enter=기본음) > ", parse_int, allow_empty=True)
         return sounds[n - 1] if n and 1 <= n <= len(sounds) else None
 
     def ask_time(self, prompt: str) -> tuple[int, int]:
@@ -272,7 +326,10 @@ class App:
 
     # ----- 메뉴 동작 -----
     def save(self) -> None:
-        self.store.save()
+        try:
+            self.store.save()
+        except OSError as e:
+            print(f"  ! 저장 실패: {e} (디스크 공간이나 백신 프로그램을 확인하세요)")
         self.engine.wake()
 
     def cmd_list(self) -> None:
@@ -282,7 +339,7 @@ class App:
 
     def cmd_add(self) -> None:
         kind = self.ask_parse("  종류: 1) 일반 알람  2) 정적 체인  3) 동적 체인 (Enter=취소) > ",
-                              int, allow_empty=True)
+                              parse_int, allow_empty=True)
         if kind not in (1, 2, 3):
             return
         type_ = ("static", "static_chain", "dynamic_chain")[kind - 1]
@@ -308,7 +365,7 @@ class App:
 
     @staticmethod
     def _snooze(s: str) -> int:
-        n = int(s)
+        n = parse_int(s)
         if not 1 <= n <= 30:
             raise ValueError("1~30 사이로 입력하세요.")
         return n
@@ -341,11 +398,13 @@ class App:
                 elif c == "4" and t.type != "static":
                     s = self.ask_step(len(t.alarms()) + 1)
                     if s:
-                        pos = self.ask_parse(f"  몇 번 위치에 넣을까요? (Enter=맨 뒤) > ", int, allow_empty=True)
+                        pos = self.ask_parse("  몇 번 위치에 넣을까요? (Enter=맨 뒤) > ", parse_int, allow_empty=True)
                         idx = len(t.steps) if pos is None else max(0, min(len(t.steps), pos - 1 - off))
                         t.steps.insert(idx, s)
                 elif c in ("5", "6", "7") and t.type != "static":
-                    n = self.ask_parse("  알람 번호 > ", int)
+                    n = self.ask_parse("  알람 번호 (Enter=취소) > ", parse_int, allow_empty=True)
+                    if n is None:
+                        continue
                     i = n - 1 - off
                     if not 0 <= i < len(t.steps):
                         print("  수정할 수 있는 체인 알람 번호가 아닙니다. (시작 알람은 3번 메뉴)")
@@ -365,7 +424,7 @@ class App:
                 restored = Template.from_dict(backup)
                 t.__dict__.update(restored.__dict__)
                 continue
-            if anchor_changed and t.enabled and uses_base(t):
+            if anchor_changed and t.enabled:  # 1회<->반복 전환 시 남은 base가 알람을 막지 않도록 다시 계산
                 self.engine.set_enabled(t.id, True)
             self.save()
 
@@ -438,14 +497,30 @@ class App:
             return
         if not self.ask_yes(f"  v{self.update.version}으로 업데이트하고 다시 시작할까요?", True):
             return
+        stopped = []
+
+        def before_swap() -> None:
+            # 새 버전과 동시에 돌지 않도록 교체 직전에 엔진을 멈추고 상태를 저장한다(내려받는 동안은 계속 울림)
+            self.stop.set()
+            self.engine.wake()
+            stopped.append(True)
+            self.store.save()
+
         try:
             print("  내려받는 중...")
-            updater.apply(self.update, Path(sys.executable))
+            updater.apply(self.update, Path(sys.executable), before_swap=before_swap)
         except Exception as e:
             print(f"  ! 업데이트 실패: {e}")
+            if stopped:
+                self._start_engine()
             return
         print("  새 버전을 실행합니다.")
+        self.skip_final_save = True
         raise Quit()
+
+    def _start_engine(self) -> None:
+        self.stop = threading.Event()
+        threading.Thread(target=self.engine.run, args=(self.stop,), daemon=True).start()
 
     # ----- 실행 -----
     def _check_update_bg(self) -> None:
@@ -457,14 +532,18 @@ class App:
             updater.cleanup_old(Path(sys.executable))
         for p in self.store.recovered:
             print(f"\n  ! 저장 파일이 손상되어 백업하고 새로 시작했습니다: {p}")
+        if self.store.data_readonly:
+            print(f"\n  ! 저장 파일이 손상되었고 백업도 만들 수 없어, 이번 실행의 템플릿 변경은 저장되지 않습니다: "
+                  f"{self.store.dir / 'data.json'}")
         missed = self.engine.startup()
         if missed:
-            print(f"\n  꺼져 있던 동안 놓친 알람 {len(missed)}개:")
+            print(f"\n  놓친 알람 {len(missed)}개 (꺼져 있었거나 응답 없이 종료됨):")
             for r in missed[-20:]:
                 name, label, _, _ = self._label(r)
                 print(f"    - {format_time(r.when)}  [{name}] {label}")
-        stop = threading.Event()
-        threading.Thread(target=self.engine.run, args=(stop,), daemon=True).start()
+        for r in self.engine.unanswered():  # 응답 없이 종료된 알람은 다시 울린다(엔진 시작 전에 읽어 중복 방지)
+            self.on_ring(r)
+        self._start_engine()
         threading.Thread(target=self._check_update_bg, daemon=True).start()
         print("\n  이 창이 열려 있어야 알람이 울립니다. 최소화해 두세요.")
         cmds = {"1": self.cmd_list, "2": self.cmd_add, "3": self.cmd_edit, "4": self.cmd_toggle,
@@ -472,23 +551,45 @@ class App:
                 "8": self.cmd_import, "9": self.cmd_update}
         try:
             while True:
-                self.header()
-                c = self.ask("  선택 > ")
-                if c == "0":
+                try:
+                    self.header()
+                    c = self.ask("  선택 > ")
+                    if c == "0":
+                        if self.ask_yes("  종료하면 알람이 울리지 않습니다. 종료할까요?", False):
+                            break
+                    elif c in cmds:
+                        cmds[c]()
+                except KeyboardInterrupt:  # 실수로 누른 Ctrl+C로 알람이 꺼지지 않게 한 번 더 묻는다
+                    print()
                     if self.ask_yes("  종료하면 알람이 울리지 않습니다. 종료할까요?", False):
                         break
-                elif c in cmds:
-                    cmds[c]()
         except (Quit, KeyboardInterrupt):
             pass
         finally:
-            stop.set()
+            self.stop.set()
             self.engine.wake()
             self.player.stop()
-            self.store.save()
+            if not self.skip_final_save:
+                try:
+                    self.store.save()
+                except OSError as e:
+                    print(f"  ! 저장 실패: {e}")
 
 
 def main() -> None:
-    store = Store(default_dir())
-    store.load()
-    App(store).run()
+    lock = SingleInstance(default_dir())
+    if not lock.acquire(wait_sec=15):  # 업데이트 직후에는 이전 버전이 끝날 때까지 기다린다
+        print("  Chain Alarm이 이미 실행 중입니다. 작업 표시줄에서 기존 창을 찾아 주세요.")
+        input("  Enter를 누르면 닫힙니다.")
+        return
+    try:
+        store = Store(default_dir())
+        try:
+            store.load()
+        except StoreReadError as e:
+            print(f"  ! {e}\n  다른 프로그램이 파일을 사용 중인지 확인한 뒤 다시 실행하세요.")
+            input("  Enter를 누르면 닫힙니다.")
+            return
+        App(store).run()
+    finally:
+        lock.release()

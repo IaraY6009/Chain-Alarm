@@ -22,6 +22,22 @@ def _is_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _bool(d: dict, key: str, default: bool) -> bool:
+    v = d.get(key)
+    if v is None:  # 없거나 null이면 기본값 (Android와 동일)
+        return default
+    _req(isinstance(v, bool), f"'{key}' 값은 true/false여야 합니다.")
+    return v
+
+
+def _str(d: dict, key: str, default: str = "") -> str:
+    v = d.get(key)
+    if v is None:
+        return default
+    _req(isinstance(v, str), f"'{key}' 형식이 올바르지 않습니다.")
+    return v
+
+
 @dataclass
 class Anchor:
     days: list[int]
@@ -38,7 +54,8 @@ class Anchor:
     @classmethod
     def from_dict(cls, d: dict) -> "Anchor":
         _req(isinstance(d, dict), "anchor 형식이 올바르지 않습니다.")
-        days = d.get("days", [])
+        days = d.get("days")
+        days = [] if days is None else days
         _req(isinstance(days, list) and all(_is_int(x) and 0 <= x <= 6 for x in days),
              "요일은 0(월)~6(일) 사이여야 합니다.")
         h, m = d.get("hour"), d.get("minute")
@@ -46,8 +63,8 @@ class Anchor:
         _req(_is_int(m) and 0 <= m <= 59, "분(minute)은 0~59 사이여야 합니다.")
         sound = d.get("sound")
         _req(sound is None or isinstance(sound, str), "알람음 형식이 올바르지 않습니다.")
-        return cls(days=sorted(set(days)), hour=h, minute=m, repeat=bool(d.get("repeat", True)),
-                   label=str(d.get("label", "")), sound=sound)
+        return cls(days=sorted(set(days)), hour=h, minute=m, repeat=_bool(d, "repeat", True),
+                   label=_str(d, "label"), sound=sound)
 
 
 @dataclass
@@ -68,8 +85,8 @@ class Step:
         _req(_is_int(off) and 0 < off <= MAX_OFFSET_SEC, "체인 간격은 1초 이상 7일 이하여야 합니다.")
         sound = d.get("sound")
         _req(sound is None or isinstance(sound, str), "알람음 형식이 올바르지 않습니다.")
-        return cls(label=str(d.get("label", "")), offset_sec=off, sound=sound,
-                   enabled=bool(d.get("enabled", True)))
+        return cls(label=_str(d, "label"), offset_sec=off, sound=sound,
+                   enabled=_bool(d, "enabled", True))
 
 
 @dataclass
@@ -93,10 +110,12 @@ class Template:
         _req(isinstance(d, dict), "템플릿 형식이 올바르지 않습니다.")
         t = d.get("type")
         _req(t in TYPES, f"알 수 없는 템플릿 종류입니다: {t}")
-        sn = d.get("snooze_min", 5)
+        sn = d.get("snooze_min")
+        sn = 5 if sn is None else sn
         _req(_is_int(sn) and 1 <= sn <= 30, "미루기 시간은 1~30분이어야 합니다.")
         anchor = Anchor.from_dict(d["anchor"]) if d.get("anchor") is not None else None
-        steps_raw = d.get("steps", [])
+        steps_raw = d.get("steps")
+        steps_raw = [] if steps_raw is None else steps_raw
         _req(isinstance(steps_raw, list), "steps 형식이 올바르지 않습니다.")
         steps = [Step.from_dict(s) for s in steps_raw]
         if t == "dynamic_chain":
@@ -108,8 +127,8 @@ class Template:
             steps = []
         tid = d.get("id") or new_id()
         _req(isinstance(tid, str), "id 형식이 올바르지 않습니다.")
-        return cls(id=tid, name=str(d.get("name", "")) or "이름 없음", type=t,
-                   enabled=bool(d.get("enabled", False)), snooze_min=sn, anchor=anchor, steps=steps)
+        return cls(id=tid, name=_str(d, "name") or "이름 없음", type=t,
+                   enabled=_bool(d, "enabled", False), snooze_min=sn, anchor=anchor, steps=steps)
 
     def alarms(self) -> list[tuple[int, str, str | None, bool]]:
         """(기준 시각부터 누적 초, 라벨, 알람음, 활성 여부) 목록. 인덱스 = 알람 인덱스."""

@@ -36,7 +36,7 @@ class StoreTest(unittest.TestCase):
         s = Store(self.dir)
         s.load()
         self.assertEqual(s.templates, [])
-        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": []})
+        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": [], "pending": []})
 
     def test_corrupt_data_is_backed_up(self):
         (self.dir / "data.json").write_text("{", encoding="utf-8")
@@ -45,6 +45,85 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(s.templates, [])
         self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 1)
         self.assertEqual(len(s.recovered), 1)  # UI가 사용자에게 알릴 수 있도록 기록
+
+    def test_backup_falls_back_to_copy_when_rename_fails(self):
+        (self.dir / "data.json").write_text("{", encoding="utf-8")
+        from unittest import mock
+        import chainalarm.store as st
+        with mock.patch.object(st.os, "replace", side_effect=OSError("locked")):
+            s = Store(self.dir)
+            s.load()
+        self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 1)
+        self.assertEqual(len(s.recovered), 1)
+
+    def test_pending_survives_reload(self):
+        s = Store(self.dir)
+        s.load()
+        s.state["pending"].append({"template_id": "x", "index": 0, "when": 1.0})
+        s.save(data=False)
+        s2 = Store(self.dir)
+        s2.load()
+        self.assertEqual(s2.state["pending"], [{"template_id": "x", "index": 0, "when": 1.0}])
+
+    def test_read_error_is_not_treated_as_corruption(self):
+        s = Store(self.dir)
+        s.load()
+        s.add(sample())
+        s.save()
+        from unittest import mock
+        from chainalarm.store import StoreReadError
+        with mock.patch("pathlib.Path.read_bytes", side_effect=PermissionError("locked")), \
+                mock.patch("time.sleep"):
+            with self.assertRaises(StoreReadError):
+                Store(self.dir).load()
+        s2 = Store(self.dir)
+        s2.load()
+        self.assertEqual(len(s2.templates), 1)
+
+    def test_failed_backup_blocks_data_overwrite(self):
+        (self.dir / "data.json").write_text("{", encoding="utf-8")
+        from unittest import mock
+        import chainalarm.store as st
+        with mock.patch.object(st.os, "replace", side_effect=OSError("locked")), \
+                mock.patch.object(st.shutil, "copyfile", side_effect=OSError("locked")):
+            s = Store(self.dir)
+            s.load()
+        self.assertEqual(s.recovered, [])
+        self.assertTrue(s.data_readonly)
+        s.save()
+        self.assertEqual((self.dir / "data.json").read_text(encoding="utf-8"), "{")
+
+    def test_non_utf8_file_is_treated_as_corruption(self):
+        d = Path(self._tmp.name) if hasattr(self, "_tmp") else None
+        tmpdir = tempfile.mkdtemp()
+        (Path(tmpdir) / "data.json").write_bytes("{\"schema\":1,\"templates\":[{\"name\":\"알람\"}]}".encode("cp949"))
+        s = Store(Path(tmpdir))
+        s.load()  # 예외 없이 복구되어야 한다
+        self.assertEqual(s.templates, [])
+        self.assertEqual(len(s.recovered), 1)
+
+    def test_import_accepts_utf8_bom(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "bom.json"
+        p.write_text(json.dumps({"schema": 1, "templates": [sample().to_dict()]}), encoding="utf-8-sig")
+        self.assertEqual(s.import_json(p), 1)
+
+    def test_import_rejects_newer_schema(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "new.json"
+        p.write_text(json.dumps({"schema": 2, "templates": []}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            s.import_json(p)
+
+    def test_import_deeply_nested_is_value_error(self):
+        s = Store(self.dir)
+        s.load()
+        p = self.dir / "deep.json"
+        p.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            s.import_json(p)
 
     def test_second_corruption_keeps_first_backup(self):
         for content in ("{", "["):
@@ -58,12 +137,12 @@ class StoreTest(unittest.TestCase):
         (self.dir / "state.json").write_text(json.dumps(bad), encoding="utf-8")
         s = Store(self.dir)
         s.load()
-        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": []})
+        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": [], "pending": []})
         self.assertEqual(len(list(self.dir.glob("state.json.*.bak"))), 1)
 
     def test_valid_state_is_kept(self):
         good = {"bases": {"x": 1.5}, "snoozes": [{"template_id": "x", "index": 0, "due": 2.0}],
-                "last_seen": 3.0, "log": []}
+                "last_seen": 3.0, "log": [], "pending": []}
         (self.dir / "state.json").write_text(json.dumps(good), encoding="utf-8")
         s = Store(self.dir)
         s.load()

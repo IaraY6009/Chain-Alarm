@@ -19,7 +19,10 @@ private fun withWakeLock(ctx: Context, block: () -> Unit) {
 /** 예약된 알람 시각에 호출된다. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        withWakeLock(ctx) { AlarmScheduler.process(ctx) }
+        withWakeLock(ctx) {
+            if (intent.action == AlarmScheduler.ACTION_RETRY && RingService.running) AlarmScheduler.armRetry(ctx)
+            else AlarmScheduler.process(ctx)
+        }
     }
 }
 

@@ -78,13 +78,22 @@ class State(
     }
 }
 
+/** UTF-8 BOM(메모장 등이 붙임)을 뗀 JSON 객체. 너무 깊은 중첩도 형식 오류로 처리한다. */
+fun parseJsonObject(text: String): JSONObject = try {
+    JSONObject(text.removePrefix("\uFEFF"))
+} catch (e: Exception) {
+    throw IllegalArgumentException("JSON 파일을 읽을 수 없습니다.")
+} catch (e: StackOverflowError) {
+    throw IllegalArgumentException("파일 구조가 너무 깊어 읽을 수 없습니다.")
+}
+
 fun parseTemplates(text: String): List<Template> {
-    val doc = try {
-        JSONObject(text)
-    } catch (e: Exception) {
-        throw IllegalArgumentException("JSON 파일을 읽을 수 없습니다.")
-    }
+    val doc = parseJsonObject(text)
     val arr = doc.optJSONArray("templates") ?: throw IllegalArgumentException("Chain Alarm 템플릿 파일 형식이 아닙니다.")
+    val schema = if (doc.has("schema")) doc.get("schema") else SCHEMA
+    if (schema !is Int || schema > SCHEMA) {
+        throw IllegalArgumentException("더 새로운 버전에서 만든 파일입니다. 앱을 업데이트한 뒤 다시 시도하세요.")
+    }
     return (0 until arr.length()).map {
         val o = arr.get(it) as? JSONObject ?: throw IllegalArgumentException("템플릿 형식이 올바르지 않습니다.")
         Template.fromJson(o)
@@ -96,25 +105,37 @@ class Store(val dir: File) {
     var templates: MutableList<Template> = mutableListOf()
     var state = State()
     var recovered: MutableList<File> = mutableListOf()
+    /** 손상된 data.json을 백업하지 못함 -> 덮어쓰지 않는다. */
+    var dataReadonly = false
     val soundsDir: File get() = File(dir, "sounds")
 
-    private fun backup(f: File): File {
+    private fun backup(f: File): Boolean {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
         val dst = File(dir, "${f.name}.$stamp.bak")
-        f.renameTo(dst)
+        if (!f.renameTo(dst)) {
+            // 이름 변경이 실패하면 복사본이라도 남긴다(다음 저장 때 원본을 덮어써도 백업은 남음)
+            try {
+                f.copyTo(dst, overwrite = false)
+            } catch (_: Exception) {
+                return false
+            }
+        }
         recovered.add(dst)
-        return dst
+        return true
     }
 
     private fun <T> loadFile(name: String, parse: (String) -> T): T? {
         val f = File(dir, name)
         if (!f.exists()) return null
-        return try {
-            parse(f.readText())
+        val ok = try {
+            return parse(f.readText())
         } catch (e: Exception) {
             backup(f)
-            null
+        } catch (e: StackOverflowError) {
+            backup(f)
         }
+        if (!ok && name == "data.json") dataReadonly = true
+        return null
     }
 
     fun load() {
@@ -122,7 +143,7 @@ class Store(val dir: File) {
         soundsDir.mkdirs()
         recovered = mutableListOf()
         templates = loadFile("data.json") { parseTemplates(it) }?.toMutableList() ?: mutableListOf()
-        state = loadFile("state.json") { State.fromJson(JSONObject(it)) } ?: State()
+        state = loadFile("state.json") { State.fromJson(parseJsonObject(it)) } ?: State()
     }
 
     private fun writeAtomic(name: String, text: String) {
@@ -137,7 +158,7 @@ class Store(val dir: File) {
     /** data=false면 실행 상태(state.json)만 저장. */
     fun save(data: Boolean = true) {
         dir.mkdirs()
-        if (data) writeAtomic("data.json", exportJson())
+        if (data && !dataReadonly) writeAtomic("data.json", exportJson())
         writeAtomic("state.json", state.toJson().toString(2))
     }
 

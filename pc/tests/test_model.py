@@ -33,12 +33,26 @@ class ModelTest(unittest.TestCase):
             lambda d: d["steps"][0].update(offset_sec=-1),
             lambda d: d["steps"][0].update(offset_sec=7 * 86400 + 1),
             lambda d: d["steps"][0].update(offset_sec=10 ** 12),
+            lambda d: d["anchor"].update(repeat="false"),
+            lambda d: d.update(enabled="true"),
+            lambda d: d["steps"][0].update(enabled=1),
+            lambda d: d.update(name=123),
         ]
         for i, m in enumerate(mutations):
             d = Template.from_dict(good).to_dict()
             m(d)
             with self.subTest(i=i), self.assertRaises(ValueError):
                 Template.from_dict(d)
+
+    def test_null_optional_fields_use_defaults(self):
+        d = make("static_chain", steps=[Step("s", 60)]).to_dict()
+        d.update(name=None, enabled=None, snooze_min=None)
+        d["anchor"].update(days=None, repeat=None, label=None)
+        d["steps"][0].update(label=None, enabled=None)
+        t = Template.from_dict(d)
+        self.assertEqual((t.name, t.enabled, t.snooze_min), ("이름 없음", False, 5))
+        self.assertEqual((t.anchor.days, t.anchor.repeat, t.anchor.label), ([], True, ""))
+        self.assertEqual((t.steps[0].label, t.steps[0].enabled), ("", True))
 
     def test_alarms_cumulative(self):
         t = make("static_chain", steps=[Step("s1", 600), Step("s2", 300)])

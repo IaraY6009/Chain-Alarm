@@ -55,6 +55,8 @@ def rings_between(t: Template, base: datetime | None, start: datetime, end: date
         bases = [base] if base is not None else []
     else:
         bases = anchor_occurrences(t.anchor, start - timedelta(seconds=chain_length(t)), end)
+        if base is not None:  # 반복 알람: 켠 시각 이전에 시작된 회차는 울리지 않는다
+            bases = [b for b in bases if b >= base]
     rings = []
     alarms = t.alarms()
     for b in bases:

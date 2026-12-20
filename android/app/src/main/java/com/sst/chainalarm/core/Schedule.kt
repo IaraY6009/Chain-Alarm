@@ -41,6 +41,8 @@ fun ringsBetween(t: Template, base: LocalDateTime?, start: LocalDateTime, end: L
     if (!t.enabled) return emptyList()
     val bases = if (usesBase(t)) listOfNotNull(base)
     else anchorOccurrences(t.anchor!!, start.minusSeconds(chainLength(t).toLong()), end)
+        // 반복 알람의 base는 "켠 시각": 그 전에 시작된 회차는 울리지 않는다
+        .filter { base == null || !it.isBefore(base) }
     val alarms = t.alarms()
     val rings = mutableListOf<Ring>()
     for (b in bases) {

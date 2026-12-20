@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.sst.chainalarm.core.Ring
+import com.sst.chainalarm.core.epoch
 import java.time.format.DateTimeFormatter
 
 object Notifications {
@@ -16,6 +17,7 @@ object Notifications {
     const val ID_RING = 1
     const val ID_MISSED = 2
     const val ID_RECOVERED = 3
+    const val ID_MISSED_BASE = 1000
     private val fmt = DateTimeFormatter.ofPattern("M/d HH:mm:ss")
 
     fun ensureChannels(ctx: Context) {
@@ -88,7 +90,9 @@ object Notifications {
             .setAutoCancel(true)
             .build()
         try {
-            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED, n)
+            // 다른 "놓친 알람" 알림은 덮어쓰지 않고, 같은 알람을 다시 알릴 때는 같은 알림을 갱신한다
+            val key = rings.firstOrNull()?.let { epoch(it.time).toLong() } ?: (System.currentTimeMillis() / 1000)
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (key % 2_000_000_000L).toInt(), n)
         } catch (_: SecurityException) {
         }
     }

@@ -227,4 +227,46 @@ class EngineTest {
         assertEquals(1, at(60).ring.size)
         assertFalse(store.get("once")!!.enabled)
     }
+
+    @Test fun snoozeOfAnsweredRingIsIgnored() {
+        addDaily()
+        eng.collect()
+        val r = at(60).ring.single()
+        eng.complete(r)
+        eng.snooze(r, 5)
+        assertTrue(store.state.snoozes.isEmpty())
+    }
+
+    @Test fun disableClearsPending() {
+        addDaily()
+        eng.collect()
+        at(60)
+        eng.setEnabled("day", false)
+        assertTrue(store.state.pending.isEmpty())
+    }
+
+    @Test fun enablingRepeatChainMidCycleSkipsRestOfCycle() {
+        store.add(tpl("static_chain", Anchor(emptyList(), 10, 0, true), listOf(Step("b", 1800)), id = "c").copy(enabled = false))
+        now = d(2026, 12, 21, 10, 10)
+        eng.setEnabled("c", true)
+        eng.collect()
+        assertEquals(d(2026, 12, 22, 10, 0), eng.nextRingTime())
+        now = d(2026, 12, 21, 10, 31)
+        assertTrue(eng.collect().ring.isEmpty())
+    }
+
+    @Test fun pendingInDstOverlapCanBeCompleted() {
+        val old = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+        try {
+            addDaily(1, 30)
+            // 2026-11-01 01:30 EST (서머타임이 끝난 뒤 두 번째 01:30)
+            store.state.pending.add(PendingRing("day", 0, java.time.Instant.parse("2026-11-01T06:30:00Z").epochSecond.toDouble()))
+            val r = eng.pending().single()
+            eng.complete(r)
+            assertTrue(store.state.pending.isEmpty())
+        } finally {
+            java.util.TimeZone.setDefault(old)
+        }
+    }
 }

@@ -21,7 +21,7 @@ object Sounds {
         val ext = if ('.' in clean) "." + clean.substringAfterLast('.') else ""
         var candidate = clean
         var n = 2
-        while (File(dir, candidate).exists()) candidate = "$stem($n)$ext".also { n++ }
+        while (candidate == DEFAULT || File(dir, candidate).exists()) candidate = "$stem($n)$ext".also { n++ }
         File(dir, candidate).outputStream().use { input.copyTo(it) }
         return candidate
     }

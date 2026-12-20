@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.sst.chainalarm.core.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -60,6 +62,22 @@ fun nextFor(s: Store, t: Template, now: LocalDateTime = LocalDateTime.now()): Lo
 }
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+
+fun errorText(e: Throwable): String = e.message ?: e.javaClass.simpleName
+
+/** 설정 화면 열기(제조사에 따라 해당 화면이 없을 수 있어 앱 정보 화면으로 대체). */
+fun openSettings(ctx: Context, action: String) {
+    val pkg = Uri.parse("package:${ctx.packageName}")
+    try {
+        ctx.startActivity(Intent(action, pkg))
+    } catch (_: Exception) {
+        try {
+            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+        } catch (_: Exception) {
+            toast(ctx, "설정 화면을 열 수 없습니다. 설정 > 앱 > Chain Alarm에서 직접 허용해 주세요.")
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,11 +124,11 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
     }
     val (templates, nexts, globalNext) = data
     var menu by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<Updater.Release?>(null) }
+    var update by remember { mutableStateOf(Updater.latest) }
     var updating by remember { mutableStateOf<String?>(null) }
     val version = remember { versionName(ctx) }
 
-    LaunchedEffect(Unit) { update = Updater.check(version) }
+    LaunchedEffect(Unit) { if (!Updater.autoChecked) update = Updater.check(version) }
 
     fun doUpdate(rel: Updater.Release) = scope.launch {
         updating = "내려받는 중..."
@@ -120,7 +138,7 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
             if (!Updater.install(ctx, apk)) toast(ctx, "'이 출처의 앱 설치 허용'을 켠 뒤 다시 업데이트를 눌러 주세요.")
         } catch (e: Exception) {
             updating = null
-            toast(ctx, "업데이트 실패: ${e.message}")
+            toast(ctx, "업데이트 실패: ${errorText(e)}")
         }
     }
 
@@ -132,7 +150,7 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
             Repo.changed()
             toast(ctx, "${n}개를 가져왔습니다. 꺼진 상태로 추가되었으니 스위치로 켜 주세요.")
         } catch (e: Exception) {
-            toast(ctx, "가져오기 실패: ${e.message}")
+            toast(ctx, "가져오기 실패: ${errorText(e)}")
         }
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -142,19 +160,24 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
             ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
             toast(ctx, "내보냈습니다.")
         } catch (e: Exception) {
-            toast(ctx, "내보내기 실패: ${e.message}")
+            toast(ctx, "내보내기 실패: ${errorText(e)}")
         }
     }
     val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        try {
-            val name = displayName(ctx, uri) ?: "sound"
-            val saved = ctx.contentResolver.openInputStream(uri)!!.use { input ->
-                Sounds.add(Repo.use(ctx) { s, _ -> s.soundsDir }, name, input)
+        scope.launch {
+            try {
+                // 큰 파일 복사로 화면이 멈추지 않게 백그라운드에서 복사
+                val saved = withContext(Dispatchers.IO) {
+                    val name = displayName(ctx, uri) ?: "sound"
+                    ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                        Sounds.add(Repo.use(ctx) { s, _ -> s.soundsDir }, name, input)
+                    }
+                }
+                toast(ctx, "알람음을 추가했습니다: $saved")
+            } catch (e: Exception) {
+                toast(ctx, "알람음 추가 실패: ${errorText(e)}")
             }
-            toast(ctx, "알람음을 추가했습니다: $saved")
-        } catch (e: Exception) {
-            toast(ctx, "알람음 추가 실패: ${e.message}")
         }
     }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Repo.changed() }
@@ -209,12 +232,12 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
             if (needNotif) item { Banner("알람 알림을 표시하려면 알림 권한이 필요합니다.", "허용") { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) } }
             if (needFsi) item {
                 Banner("잠금 화면에 알람 화면을 띄우려면 '전체 화면 알림' 권한이 필요합니다.", "설정") {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
+                    openSettings(ctx, Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
                 }
             }
             if (needExact) item {
                 Banner("정확한 시각에 울리려면 '알람 및 리마인더' 권한이 필요합니다.", "설정") {
-                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
+                    openSettings(ctx, Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                 }
             }
             item {

@@ -21,7 +21,8 @@ private fun JSONObject.intIn(key: String, range: LongRange, msg: String, default
         return default!!
     }
     val v = get(key)
-    req(v is Number && v.toDouble() == Math.floor(v.toDouble()) && v.toLong() in range, msg)
+    // PC 버전과 같이 정수만 허용(8.0 같은 실수는 거절)
+    req((v is Int || v is Long) && (v as Number).toLong() in range, msg)
     return (v as Number).toInt()
 }
 
@@ -51,10 +52,14 @@ data class Anchor(
 
     companion object {
         fun fromJson(d: JSONObject): Anchor {
-            val arr = d.optJSONArray("days") ?: JSONArray()
+            val arr = if (d.has("days") && !d.isNull("days")) {
+                val raw = d.get("days")
+                req(raw is JSONArray, "요일(days)은 목록이어야 합니다.")
+                raw as JSONArray
+            } else JSONArray()
             val days = (0 until arr.length()).map {
                 val v = arr.get(it)
-                req(v is Number && v.toInt() in 0..6 && v.toDouble() == v.toInt().toDouble(), "요일은 0(월)~6(일) 사이여야 합니다.")
+                req((v is Int || v is Long) && (v as Number).toInt() in 0..6, "요일은 0(월)~6(일) 사이여야 합니다.")
                 (v as Number).toInt()
             }.toSortedSet().toList()
             return Anchor(
@@ -141,4 +146,14 @@ data class Template(
             )
         }
     }
+}
+
+/** 울리는 시각에 영향을 주는 변경인지(이름/라벨/알람음 변경은 해당 없음). */
+fun scheduleChanged(old: Template, new: Template): Boolean {
+    if (old.type != new.type) return true
+    val a = old.anchor
+    val b = new.anchor
+    if ((a == null) != (b == null)) return true
+    return a != null && b != null &&
+        (a.days != b.days || a.hour != b.hour || a.minute != b.minute || a.repeat != b.repeat)
 }

@@ -10,8 +10,11 @@ from chainalarm.updater import Release, apply, check, cleanup_old, parse_version
 URL = "https://example.invalid/ChainAlarm.exe"
 
 
+EXE = b"MZ" + b"x" * 98
+
+
 def api(tag, assets=("ChainAlarm.exe",)):
-    body = {"tag_name": tag, "assets": [{"name": n, "browser_download_url": URL} for n in assets]}
+    body = {"tag_name": tag, "assets": [{"name": n, "browser_download_url": URL, "size": len(EXE)} for n in assets]}
     return lambda url: json.dumps(body).encode()
 
 
@@ -21,8 +24,8 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(parse_version("1.10.0"), (1, 10, 0))
 
     def test_newer_release_found(self):
-        self.assertEqual(check("1.0.0", api("v1.0.1")), Release("1.0.1", URL))
-        self.assertEqual(check("1.9.0", api("v1.10.0")), Release("1.10.0", URL))
+        self.assertEqual(check("1.0.0", api("v1.0.1")), Release("1.0.1", URL, len(EXE)))
+        self.assertEqual(check("1.9.0", api("v1.10.0")), Release("1.10.0", URL, len(EXE)))
 
     def test_same_or_older_none(self):
         self.assertIsNone(check("1.0.0", api("v1.0.0")))
@@ -42,8 +45,8 @@ class UpdaterTest(unittest.TestCase):
             exe = Path(d) / "ChainAlarm.exe"
             exe.write_bytes(b"old")
             with mock.patch.object(updater.subprocess, "Popen") as popen:
-                apply(Release("2.0.0", URL), exe, fetch=lambda url: b"new")
-            self.assertEqual(exe.read_bytes(), b"new")
+                apply(Release("2.0.0", URL, len(EXE)), exe, fetch=lambda url: EXE)
+            self.assertEqual(exe.read_bytes(), EXE)
             self.assertEqual((Path(d) / "ChainAlarm.exe.old").read_bytes(), b"old")
             popen.assert_called_once()
             self.assertEqual(popen.call_args.args[0], [str(exe)])
@@ -52,13 +55,51 @@ class UpdaterTest(unittest.TestCase):
             cleanup_old(exe)
             self.assertFalse((Path(d) / "ChainAlarm.exe.old").exists())
 
+    def test_digest_is_read_and_verified(self):
+        import hashlib
+        good = hashlib.sha256(EXE).hexdigest()
+        body = {"tag_name": "v2.0.0", "assets": [{"name": "ChainAlarm.exe", "browser_download_url": URL,
+                                                  "size": len(EXE), "digest": "sha256:" + good}]}
+        rel = check("1.0.0", lambda url: json.dumps(body).encode())
+        self.assertEqual(rel.sha256, good)
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "ChainAlarm.exe"
+            exe.write_bytes(b"old")
+            bad = Release("2.0.0", URL, len(EXE), "0" * 64)
+            with mock.patch.object(updater.subprocess, "Popen") as popen, self.assertRaises(RuntimeError):
+                apply(bad, exe, fetch=lambda url: EXE)
+            self.assertEqual(exe.read_bytes(), b"old")
+            popen.assert_not_called()
+
+    def test_before_swap_runs_after_download_before_replace(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "ChainAlarm.exe"
+            exe.write_bytes(b"old")
+            order = []
+            with mock.patch.object(updater.subprocess, "Popen"):
+                apply(Release("2.0.0", URL, len(EXE)), exe,
+                      fetch=lambda url: order.append("fetch") or EXE,
+                      before_swap=lambda: order.append("swap:" + exe.read_bytes().decode()))
+            self.assertEqual(order, ["fetch", "swap:old"])
+
     def test_apply_empty_download_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
             exe = Path(d) / "ChainAlarm.exe"
             exe.write_bytes(b"old")
             with self.assertRaises(RuntimeError):
-                apply(Release("2.0.0", URL), exe, fetch=lambda url: b"")
+                apply(Release("2.0.0", URL, 0), exe, fetch=lambda url: b"")
             self.assertEqual(exe.read_bytes(), b"old")
+
+    def test_apply_rejects_non_exe_and_size_mismatch(self):
+        for data, size in ((b"<html>error</html>", 0), (EXE[:50], len(EXE))):
+            with tempfile.TemporaryDirectory() as d:
+                exe = Path(d) / "ChainAlarm.exe"
+                exe.write_bytes(b"old")
+                with mock.patch.object(updater.subprocess, "Popen") as popen, self.assertRaises(RuntimeError):
+                    apply(Release("2.0.0", URL, size), exe, fetch=lambda url, data=data: data)
+                self.assertEqual(exe.read_bytes(), b"old")
+                popen.assert_not_called()
+                self.assertFalse((Path(d) / "ChainAlarm.exe.new").exists())
 
 
 if __name__ == "__main__":
