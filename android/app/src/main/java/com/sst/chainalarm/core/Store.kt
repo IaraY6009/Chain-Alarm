@@ -101,7 +101,13 @@ class Store(val dir: File) {
     private fun backup(f: File): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
         val dst = File(dir, "${f.name}.$stamp.bak")
-        f.renameTo(dst)
+        if (!f.renameTo(dst)) {
+            // 이름 변경이 실패하면 복사본이라도 남긴 뒤 원본을 비운다(다음 저장 때 덮어써도 백업은 남음)
+            try {
+                f.copyTo(dst, overwrite = false)
+            } catch (_: Exception) {
+            }
+        }
         recovered.add(dst)
         return dst
     }

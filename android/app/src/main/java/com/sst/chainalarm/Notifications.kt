@@ -16,6 +16,7 @@ object Notifications {
     const val ID_RING = 1
     const val ID_MISSED = 2
     const val ID_RECOVERED = 3
+    const val ID_MISSED_BASE = 1000
     private val fmt = DateTimeFormatter.ofPattern("M/d HH:mm:ss")
 
     fun ensureChannels(ctx: Context) {
@@ -88,7 +89,8 @@ object Notifications {
             .setAutoCancel(true)
             .build()
         try {
-            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED, n)
+            // 이전 "놓친 알람" 알림을 덮어쓰지 않도록 매번 다른 id 사용
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (System.currentTimeMillis() / 1000 % 100000).toInt(), n)
         } catch (_: SecurityException) {
         }
     }

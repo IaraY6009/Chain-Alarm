@@ -106,11 +106,11 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
     }
     val (templates, nexts, globalNext) = data
     var menu by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<Updater.Release?>(null) }
+    var update by remember { mutableStateOf(Updater.latest) }
     var updating by remember { mutableStateOf<String?>(null) }
     val version = remember { versionName(ctx) }
 
-    LaunchedEffect(Unit) { update = Updater.check(version) }
+    LaunchedEffect(Unit) { if (!Updater.autoChecked) update = Updater.check(version) }
 
     fun doUpdate(rel: Updater.Release) = scope.launch {
         updating = "내려받는 중..."

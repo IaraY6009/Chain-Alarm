@@ -36,6 +36,10 @@ class ModelStoreTest {
             { it.put("enabled", "true") },
             { it.put("anchor", JSONObject.NULL) },
             { it.put("type", "dynamic_chain"); it.put("steps", org.json.JSONArray()) },
+            { it.getJSONObject("anchor").put("hour", 8.0) },
+            { it.getJSONObject("anchor").put("days", "0,1") },
+            { it.getJSONObject("anchor").put("days", JSONObject.NULL) },
+            { it.put("name", 123) },
         )
         mutations.forEachIndexed { i, m ->
             val d = JSONObject(sample().toJson().toString())
