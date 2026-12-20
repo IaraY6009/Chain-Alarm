@@ -127,16 +127,20 @@ class Engine:
             return MAX_SLEEP
         return max(0.0, min(MAX_SLEEP, (nxt - self.clock()).total_seconds()))
 
-    def next_ring_time(self) -> datetime | None:
+    def next_ring_time(self, tid: str | None = None) -> datetime | None:
+        """다음 알람 시각. tid를 주면 그 템플릿(미룬 알람 포함)만 본다."""
         with self.store.lock:
             now = self.clock()
             cands = []
             for t in self.store.templates:
+                if tid is not None and t.id != tid:
+                    continue
                 end = now + LOOKAHEAD + timedelta(seconds=chain_length(t))
                 rs = rings_between(t, self._base(t.id), now, end)
                 if rs:
                     cands.append(rs[0].when)
-            cands += [datetime.fromtimestamp(s["due"]) for s in self.store.state["snoozes"]]
+            cands += [datetime.fromtimestamp(s["due"]) for s in self.store.state["snoozes"]
+                      if tid is None or s["template_id"] == tid]
         return min(cands) if cands else None
 
     def set_enabled(self, tid: str, on: bool) -> None:

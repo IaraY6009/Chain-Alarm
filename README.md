@@ -1,9 +1,10 @@
 # Chain Alarm
 
-연결된 알람(체인)을 템플릿으로 관리하는 알람 앱. PC(Windows 콘솔, Python)와 Android(Kotlin) 버전이 있습니다.
+연결된 알람(체인)을 템플릿으로 관리하는 알람 앱. PC(Windows 창 화면, Python)와 Android(Kotlin) 버전이 있습니다.
 
 - 요구사항: [Chain Alarm.md](Chain%20Alarm.md), [read.md](read.md)
 - 설계: [docs/superpowers/specs/2026-12-20-chain-alarm-design.md](docs/superpowers/specs/2026-12-20-chain-alarm-design.md) (JSON 형식은 §6)
+- PC 화면(GUI) 설계: [docs/superpowers/specs/2026-12-20-pc-gui-design.md](docs/superpowers/specs/2026-12-20-pc-gui-design.md)
 
 ## PC 버전
 
@@ -11,12 +12,17 @@
 - 배포판: [Releases](https://github.com/IaraY6009/Chain-Alarm/releases)에서 `ChainAlarm.exe`를 내려받아 실행합니다. Python을 설치할 필요가 없습니다.
 - 소스로 실행: `cd pc && python -m chainalarm` (Python 3.13)
 
-창이 열려 있어야 알람이 울립니다. 최소화해 두세요.
-대기 중에는 다음 알람 시각까지 잠들어 있으므로 CPU를 거의 쓰지 않습니다.
-한 번에 하나만 실행됩니다(두 번 실행하면 안내 후 닫힘).
-응답하지 않은 알람은 10분 뒤 소리만 꺼지고 화면에 남습니다. 응답 없이 앱을 닫았다면 12시간 안에 다시 실행할 때 다시 울립니다.
+### 사용법
+- 메인 창에서 템플릿을 [추가]·[수정]·[삭제]하고, 목록의 **켜짐** 칸을 누르거나 [켜기/끄기]로 켜고 끕니다. 목록을 두 번 누르면 수정 창이 열립니다.
+- 파일 메뉴: 가져오기/내보내기(JSON, Android와 같은 형식), 알람음 추가(wav, mp3 등). 설정 메뉴: Windows 시작 시 실행. 도움말 메뉴: 업데이트 확인.
+- 알람이 울리면 맨 위에 알람 창이 뜹니다. [완료]를 누르거나, 1~30분을 정해 [미루기]를 누릅니다. 응답해야 창이 닫힙니다.
+- **창을 닫아도 꺼지지 않습니다.** 작업 표시줄 알림 영역(트레이)에 남아 알람이 울립니다. 아이콘을 두 번 누르면 창이 다시 열리고, 오른쪽 클릭 메뉴의 [종료]로 완전히 끕니다. Windows 11에서는 새 아이콘이 처음에 숨겨진 아이콘(^) 안에 들어가므로, 늘 보이게 하려면 끌어서 작업 표시줄에 놓거나 설정 > 개인 설정 > 작업 표시줄에서 켜 주세요.
+- **Windows 시작 시 자동 실행**(배포판 exe만): 처음 실행할 때 켜지며, 설정 메뉴에서 끌 수 있습니다. 자동 실행 때는 창 없이 트레이로 시작합니다(`ChainAlarm.exe --tray`).
+- 이미 실행 중일 때 다시 실행하면 기존 창이 앞으로 나옵니다.
+- 대기 중에는 다음 알람 시각까지 잠들어 있으므로 CPU를 거의 쓰지 않습니다.
+- 응답하지 않은 알람은 10분 뒤 소리만 꺼지고 알람 창은 남습니다. 응답 없이 앱을 끝냈다면 12시간 안에 다시 실행할 때 다시 울립니다. PC가 꺼져 있었거나 절전 상태여서 놓친 알람은 알림과 창 위 안내줄로 알려 줍니다.
 
-데이터는 `%APPDATA%\ChainAlarm\`에 저장됩니다(`data.json`, `state.json`, `sounds\`).
+데이터는 `%APPDATA%\ChainAlarm\`에 저장됩니다(`data.json`, `state.json`, `sounds\`, `settings.json`). 문제가 생기면 같은 폴더의 `error.log`(최대 1MB)를 확인하세요.
 
 ### 템플릿 종류
 | 종류 | 시작 기준 |
@@ -36,9 +42,9 @@ build.bat                  # 테스트 후 dist\ChainAlarm.exe 생성 (PyInstall
 ```
 
 ### 앱 안 업데이트
-설치된 앱이 실행될 때 최신 릴리스를 확인합니다. 새 버전이 있으면 메뉴 9번으로 앱 안에서 업데이트할 수 있습니다.
+설치된 앱이 실행될 때 최신 릴리스를 확인합니다. 새 버전이 있으면 메인 창 오른쪽 위에 [새 버전 ▶] 단추가 나오고, 눌러서 앱 안에서 업데이트할 수 있습니다(도움말 > 업데이트 확인으로 직접 확인할 수도 있습니다).
 내려받은 파일은 크기와 해시(SHA-256)를 확인한 뒤 교체하고, 새 버전을 자동으로 다시 실행합니다.
-배포 방법은 아래 "릴리스 절차"를 따르세요(PC와 Android를 같은 태그로 올립니다).
+배포 방법은 아래 "릴리스 절차"를 따르세요.
 
 ## Android 버전
 
@@ -73,11 +79,18 @@ keyPassword=...
 ```
 > **키스토어(`release.jks`)와 비밀번호를 반드시 백업하세요.** 키를 잃어버리면 이미 설치된 앱을 업데이트할 수 없고, 사용자가 앱을 지운 뒤 다시 설치해야 합니다.
 
-## 릴리스 절차 (PC와 Android 공통)
-1. 버전을 올립니다. PC는 `pc/chainalarm/__init__.py`의 `__version__`, Android는 `android/app/build.gradle.kts`의 `versionName`과 `versionCode`(major·10000 + minor·100 + patch)입니다.
-2. `pc\build.bat`과 `cd android && ./gradlew assembleRelease`로 빌드합니다.
-3. 두 파일을 같은 태그로 올립니다.
+## 릴리스 절차
+두 앱은 모두 저장소의 **최신 릴리스(latest)** 만 보고, 그 릴리스에 자기 파일(`ChainAlarm.exe` 또는 `ChainAlarm.apk`)이 있고 태그 버전이 지금 버전보다 높을 때만 업데이트를 알립니다.
+그래서 **바뀐 플랫폼의 파일만 올려도 됩니다.** 파일이 없는 쪽은 "업데이트 없음"으로 봅니다.
+
+1. 올릴 플랫폼의 버전을 올립니다. 태그는 그 버전과 같아야 하고, 이전 릴리스 태그보다 높아야 합니다(예: PC만 v1.1.0으로 올렸다면 다음 Android 릴리스는 v1.1.1 이상). PC는 `pc/chainalarm/__init__.py`의 `__version__`, Android는 `android/app/build.gradle.kts`의 `versionName`과 `versionCode`(major·10000 + minor·100 + patch)입니다.
+2. `pc\build.bat` 또는 `cd android && ./gradlew assembleRelease`로 빌드합니다.
+3. 릴리스를 만듭니다. 두 플랫폼을 함께 올릴 때는 버전을 같게 맞춥니다.
 ```
+# 둘 다
 cp android/app/build/outputs/apk/release/app-release.apk ChainAlarm.apk
 gh release create vX.Y.Z pc/dist/ChainAlarm.exe ChainAlarm.apk --title vX.Y.Z --notes "변경 내용"
+# PC만
+gh release create vX.Y.Z pc/dist/ChainAlarm.exe --title vX.Y.Z --notes "변경 내용"
 ```
+주의: 한 플랫폼만 올린 릴리스가 최신이 되면, 그 전 릴리스에만 있던 다른 플랫폼 파일은 더 이상 업데이트 알림에 쓰이지 않습니다. 다른 플랫폼에 아직 사용자가 받지 않은 새 버전이 있다면 그 파일도 함께 올리세요.
