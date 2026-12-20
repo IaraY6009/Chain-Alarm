@@ -11,13 +11,16 @@ from .store import Store
 
 MAX_SLEEP = 60.0
 LOOKAHEAD = timedelta(days=8)
+MISSED_AFTER = timedelta(minutes=2)  # 이보다 늦게 처리되는 알람(절전 복귀 등)은 울리지 않고 "놓친 알람"으로
 
 
 class Engine:
     def __init__(self, store: Store, on_ring: Callable[[Ring], None],
-                 clock: Callable[[], datetime] = datetime.now):
+                 clock: Callable[[], datetime] = datetime.now,
+                 on_missed: Callable[[list[Ring]], None] | None = None):
         self.store = store
         self.on_ring = on_ring
+        self.on_missed = on_missed
         self.clock = clock
         self._wake = threading.Event()
 
@@ -62,20 +65,38 @@ class Engine:
         self.store.state["last_seen"] = now.timestamp()
         return rings, changed
 
+    @staticmethod
+    def _key(r: Ring) -> dict:
+        return {"template_id": r.template_id, "index": r.index, "when": r.when.timestamp()}
+
+    def _unpend(self, r: Ring) -> None:
+        k = self._key(r)
+        self.store.state["pending"] = [p for p in self.store.state["pending"]
+                                       if not (p["template_id"] == k["template_id"] and p["index"] == k["index"]
+                                               and abs(p["when"] - k["when"]) < 0.5)]
+
     # ---- 공개 API ----
     def startup(self) -> list[Ring]:
-        """꺼져 있던 동안 지나간 알람을 울리지 않고 반환한다."""
+        """꺼져 있던 동안 지나간 알람과, 울렸지만 응답 없이 종료된 알람을 울리지 않고 반환한다."""
         with self.store.lock:
             missed, changed = self._collect(self.clock())
+            left = [Ring(datetime.fromtimestamp(p["when"]), p["template_id"], p["index"])
+                    for p in self.store.state["pending"] if self.store.get(p["template_id"]) is not None]
+            self.store.state["pending"] = []
             self.store.save(data=changed)
-        return missed
+        return sorted(left + missed, key=lambda r: (r.when, r.index))
 
     def tick(self) -> float:
         with self.store.lock:
             now = self.clock()
             rings, changed = self._collect(now)
+            fresh = [r for r in rings if now - r.when <= MISSED_AFTER]
+            old = [r for r in rings if now - r.when > MISSED_AFTER]
+            self.store.state["pending"] += [self._key(r) for r in fresh]
             self.store.save(data=changed)
-        for r in rings:
+        if old and self.on_missed:
+            self.on_missed(old)
+        for r in fresh:
             self.on_ring(r)
         nxt = self.next_ring_time()
         if nxt is None:
@@ -117,6 +138,7 @@ class Engine:
         if not (isinstance(minutes, int) and 1 <= minutes <= 30):
             raise ValueError("미루기 시간은 1~30분이어야 합니다.")
         with self.store.lock:
+            self._unpend(ring)
             now = self.clock()
             due = now + timedelta(minutes=minutes)
             self.store.state["snoozes"].append(
@@ -127,6 +149,7 @@ class Engine:
 
     def complete(self, ring: Ring) -> None:
         with self.store.lock:
+            self._unpend(ring)
             self.store.add_log(ring.template_id, ring.index, "done", self.clock().timestamp())
             self.store.save(data=False)
 

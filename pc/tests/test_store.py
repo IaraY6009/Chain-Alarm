@@ -36,7 +36,7 @@ class StoreTest(unittest.TestCase):
         s = Store(self.dir)
         s.load()
         self.assertEqual(s.templates, [])
-        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": []})
+        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": [], "pending": []})
 
     def test_corrupt_data_is_backed_up(self):
         (self.dir / "data.json").write_text("{", encoding="utf-8")
@@ -45,6 +45,25 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(s.templates, [])
         self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 1)
         self.assertEqual(len(s.recovered), 1)  # UI가 사용자에게 알릴 수 있도록 기록
+
+    def test_backup_falls_back_to_copy_when_rename_fails(self):
+        (self.dir / "data.json").write_text("{", encoding="utf-8")
+        from unittest import mock
+        import chainalarm.store as st
+        with mock.patch.object(st.os, "replace", side_effect=OSError("locked")):
+            s = Store(self.dir)
+            s.load()
+        self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 1)
+        self.assertEqual(len(s.recovered), 1)
+
+    def test_pending_survives_reload(self):
+        s = Store(self.dir)
+        s.load()
+        s.state["pending"].append({"template_id": "x", "index": 0, "when": 1.0})
+        s.save(data=False)
+        s2 = Store(self.dir)
+        s2.load()
+        self.assertEqual(s2.state["pending"], [{"template_id": "x", "index": 0, "when": 1.0}])
 
     def test_second_corruption_keeps_first_backup(self):
         for content in ("{", "["):
@@ -58,12 +77,12 @@ class StoreTest(unittest.TestCase):
         (self.dir / "state.json").write_text(json.dumps(bad), encoding="utf-8")
         s = Store(self.dir)
         s.load()
-        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": []})
+        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": [], "pending": []})
         self.assertEqual(len(list(self.dir.glob("state.json.*.bak"))), 1)
 
     def test_valid_state_is_kept(self):
         good = {"bases": {"x": 1.5}, "snoozes": [{"template_id": "x", "index": 0, "due": 2.0}],
-                "last_seen": 3.0, "log": []}
+                "last_seen": 3.0, "log": [], "pending": []}
         (self.dir / "state.json").write_text(json.dumps(good), encoding="utf-8")
         s = Store(self.dir)
         s.load()

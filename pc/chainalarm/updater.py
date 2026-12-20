@@ -18,6 +18,7 @@ ASSET = "ChainAlarm.exe"
 class Release:
     version: str
     url: str
+    size: int = 0
 
 
 def parse_version(tag: str) -> tuple[int, int, int]:
@@ -41,7 +42,7 @@ def check(current: str, fetch: Callable[[str], bytes] = _http_get) -> Release | 
             return None
         for a in doc.get("assets", []):
             if a.get("name") == ASSET:
-                return Release(tag.lstrip("vV"), a["browser_download_url"])
+                return Release(tag.lstrip("vV"), a["browser_download_url"], int(a.get("size") or 0))
     except Exception:  # 네트워크/형식 오류는 "확인 실패"로 조용히 처리
         return None
     return None
@@ -54,6 +55,8 @@ def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get) ->
     data = fetch(rel.url)
     if not data:
         raise RuntimeError("내려받은 파일이 비어 있습니다.")
+    if data[:2] != b"MZ" or (rel.size and len(data) != rel.size):
+        raise RuntimeError("내려받은 파일이 올바른 실행 파일이 아닙니다. 잠시 후 다시 시도하세요.")
     new.write_bytes(data)
     if old.exists():
         old.unlink()

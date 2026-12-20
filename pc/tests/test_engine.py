@@ -15,7 +15,8 @@ class EngineTest(unittest.TestCase):
         self.store.load()
         self.now = D(2026, 12, 21, 10, 0, 0)
         self.rung = []
-        self.eng = Engine(self.store, self.rung.append, clock=lambda: self.now)
+        self.missed = []
+        self.eng = Engine(self.store, self.rung.append, clock=lambda: self.now, on_missed=self.missed.extend)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -108,6 +109,45 @@ class EngineTest(unittest.TestCase):
         (Path(self._tmp.name) / "data.json").unlink()
         self.at(seconds=121)
         self.assertTrue((Path(self._tmp.name) / "data.json").exists())
+
+    def test_tick_after_sleep_reports_old_rings_as_missed(self):
+        self.daily(h=10, m=1)
+        self.store.state["last_seen"] = D(2026, 12, 21, 9).timestamp()
+        self.now = D(2026, 12, 21, 11)  # 노트북이 절전에서 깨어남
+        self.eng.tick()
+        self.assertEqual(self.rung, [])
+        self.assertEqual([r.when for r in self.missed], [D(2026, 12, 21, 10, 1)])
+
+    def test_slightly_late_ring_still_rings(self):
+        self.daily(h=10, m=1)
+        self.eng.tick()
+        self.at(minutes=2)  # 1분 늦게 깨어남(2분 이내)
+        self.assertEqual(len(self.rung), 1)
+
+    def test_unanswered_ring_reported_missed_on_restart(self):
+        self.daily(h=10, m=1)
+        self.store.save()
+        self.eng.tick()
+        self.at(minutes=1)
+        ring = self.rung[0]
+        # 응답 없이 프로그램 종료 -> 다시 실행
+        store2 = Store(Path(self._tmp.name))
+        store2.load()
+        self.now = D(2026, 12, 21, 10, 30)
+        eng2 = Engine(store2, lambda r: None, clock=lambda: self.now)
+        self.assertIn(ring, eng2.startup())
+        self.assertEqual(store2.state["pending"], [])
+
+    def test_answered_ring_not_reported_on_restart(self):
+        self.daily(h=10, m=1)
+        self.store.save()
+        self.eng.tick()
+        self.at(minutes=1)
+        self.eng.complete(self.rung[0])
+        store2 = Store(Path(self._tmp.name))
+        store2.load()
+        self.now = D(2026, 12, 21, 10, 30)
+        self.assertEqual(Engine(store2, lambda r: None, clock=lambda: self.now).startup(), [])
 
     def test_disable_clears_snoozes(self):
         self.dynamic()

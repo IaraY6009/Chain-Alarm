@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ def default_dir() -> Path:
 
 
 def _empty_state() -> dict:
-    return {"bases": {}, "snoozes": [], "last_seen": None, "log": []}
+    return {"bases": {}, "snoozes": [], "last_seen": None, "log": [], "pending": []}
 
 
 def _write_atomic(path: Path, data) -> None:
@@ -38,6 +39,11 @@ def _backup(path: Path) -> Path | None:
         os.replace(path, dst)
         return dst
     except OSError:
+        pass
+    try:  # 이름 변경이 막혀 있으면(다른 프로그램이 잡고 있음 등) 복사본이라도 남긴다
+        shutil.copyfile(path, dst)
+        return dst
+    except OSError:
         return None
 
 
@@ -49,13 +55,17 @@ def _valid_state(st) -> bool:
     if not isinstance(st, dict):
         return False
     bases, snoozes, log = st.get("bases", {}), st.get("snoozes", []), st.get("log", [])
+    pending = st.get("pending", [])
     last = st.get("last_seen")
     return (isinstance(bases, dict) and all(isinstance(k, str) and _num(v) for k, v in bases.items())
             and isinstance(snoozes, list)
             and all(isinstance(s, dict) and isinstance(s.get("template_id"), str)
                     and isinstance(s.get("index"), int) and _num(s.get("due")) for s in snoozes)
             and (last is None or _num(last))
-            and isinstance(log, list) and all(isinstance(x, dict) for x in log))
+            and isinstance(log, list) and all(isinstance(x, dict) for x in log)
+            and isinstance(pending, list)
+            and all(isinstance(p, dict) and isinstance(p.get("template_id"), str)
+                    and isinstance(p.get("index"), int) and _num(p.get("when")) for p in pending))
 
 
 def parse_templates(doc) -> list[Template]:

@@ -22,6 +22,18 @@ def _is_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _bool(d: dict, key: str, default: bool) -> bool:
+    v = d.get(key, default)
+    _req(isinstance(v, bool), f"'{key}' 값은 true/false여야 합니다.")
+    return v
+
+
+def _str(d: dict, key: str, default: str = "") -> str:
+    v = d.get(key, default)
+    _req(isinstance(v, str), f"'{key}' 형식이 올바르지 않습니다.")
+    return v
+
+
 @dataclass
 class Anchor:
     days: list[int]
@@ -46,8 +58,8 @@ class Anchor:
         _req(_is_int(m) and 0 <= m <= 59, "분(minute)은 0~59 사이여야 합니다.")
         sound = d.get("sound")
         _req(sound is None or isinstance(sound, str), "알람음 형식이 올바르지 않습니다.")
-        return cls(days=sorted(set(days)), hour=h, minute=m, repeat=bool(d.get("repeat", True)),
-                   label=str(d.get("label", "")), sound=sound)
+        return cls(days=sorted(set(days)), hour=h, minute=m, repeat=_bool(d, "repeat", True),
+                   label=_str(d, "label"), sound=sound)
 
 
 @dataclass
@@ -68,8 +80,8 @@ class Step:
         _req(_is_int(off) and 0 < off <= MAX_OFFSET_SEC, "체인 간격은 1초 이상 7일 이하여야 합니다.")
         sound = d.get("sound")
         _req(sound is None or isinstance(sound, str), "알람음 형식이 올바르지 않습니다.")
-        return cls(label=str(d.get("label", "")), offset_sec=off, sound=sound,
-                   enabled=bool(d.get("enabled", True)))
+        return cls(label=_str(d, "label"), offset_sec=off, sound=sound,
+                   enabled=_bool(d, "enabled", True))
 
 
 @dataclass
@@ -108,8 +120,8 @@ class Template:
             steps = []
         tid = d.get("id") or new_id()
         _req(isinstance(tid, str), "id 형식이 올바르지 않습니다.")
-        return cls(id=tid, name=str(d.get("name", "")) or "이름 없음", type=t,
-                   enabled=bool(d.get("enabled", False)), snooze_min=sn, anchor=anchor, steps=steps)
+        return cls(id=tid, name=_str(d, "name") or "이름 없음", type=t,
+                   enabled=_bool(d, "enabled", False), snooze_min=sn, anchor=anchor, steps=steps)
 
     def alarms(self) -> list[tuple[int, str, str | None, bool]]:
         """(기준 시각부터 누적 초, 라벨, 알람음, 활성 여부) 목록. 인덱스 = 알람 인덱스."""

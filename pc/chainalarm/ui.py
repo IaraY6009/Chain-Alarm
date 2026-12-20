@@ -105,10 +105,13 @@ class App:
         self.store = store
         self.alarms: "queue.Queue[Ring]" = queue.Queue()
         self.player = Player()
-        self.engine = Engine(store, self.on_ring)
+        self.engine = Engine(store, self.on_ring, on_missed=self.on_missed)
         self.update: updater.Release | None = None
         self._prompt = ""
         self._out = threading.Lock()
+        self._sound = threading.Lock()  # 알람 도착(on_ring)과 소리 끄기(handle_alarms) 사이 경합 방지
+        self.stop = threading.Event()
+        self.skip_final_save = False
 
     # ----- 알람 처리 -----
     def _label(self, ring: Ring) -> tuple[str, str, str | None, int]:
@@ -121,10 +124,19 @@ class App:
         _, label, sound, _ = alarms[ring.index]
         return t.name, label, sound, t.snooze_min
 
+    def on_missed(self, rings: list[Ring]) -> None:  # 엔진 스레드(절전 복귀 등)
+        with self._out:
+            print(f"\n\n  ! 놓친 알람 {len(rings)}개 (PC가 절전 상태였거나 응답이 늦었습니다):")
+            for r in rings[-20:]:
+                name, label, _, _ = self._label(r)
+                print(f"    - {format_time(r.when)}  [{name}] {label}")
+            print(self._prompt, end="", flush=True)
+
     def on_ring(self, ring: Ring) -> None:  # 엔진 스레드에서 호출
-        self.alarms.put(ring)
         name, label, sound, _ = self._label(ring)
-        self.player.play_loop(resolve(self.store.sounds_dir, sound))
+        with self._sound:
+            self.alarms.put(ring)
+            self.player.play_loop(resolve(self.store.sounds_dir, sound))
         with self._out:
             print(f"\n\n  ****  알람!  [{name}] {label}  ({ring.when:%H:%M:%S})  ****")
             print("  Enter를 눌러 응답하세요.\n")
@@ -133,10 +145,11 @@ class App:
 
     def handle_alarms(self) -> None:
         while True:
-            try:
+            with self._sound:
+                if self.alarms.empty():
+                    self.player.stop()  # 큐가 빈 것을 확인한 같은 잠금 안에서 끈다
+                    return
                 ring = self.alarms.get_nowait()
-            except queue.Empty:
-                break
             name, label, _, snooze_default = self._label(ring)
             print(f"\n{LINE}\n  알람: [{name}] {label}\n  울린 시각: {format_time(ring.when)}")
             while True:
@@ -154,7 +167,6 @@ class App:
                         break
                     except ValueError:
                         print("  1~30 사이 숫자를 입력하세요.")
-        self.player.stop()
 
     # ----- 입력 -----
     def _raw(self, prompt: str) -> str:
@@ -438,14 +450,24 @@ class App:
             return
         if not self.ask_yes(f"  v{self.update.version}으로 업데이트하고 다시 시작할까요?", True):
             return
+        # 새 버전과 동시에 돌지 않도록 엔진을 먼저 멈추고 상태를 저장한다
+        self.stop.set()
+        self.engine.wake()
+        self.store.save()
         try:
             print("  내려받는 중...")
             updater.apply(self.update, Path(sys.executable))
         except Exception as e:
             print(f"  ! 업데이트 실패: {e}")
+            self._start_engine()
             return
         print("  새 버전을 실행합니다.")
+        self.skip_final_save = True
         raise Quit()
+
+    def _start_engine(self) -> None:
+        self.stop = threading.Event()
+        threading.Thread(target=self.engine.run, args=(self.stop,), daemon=True).start()
 
     # ----- 실행 -----
     def _check_update_bg(self) -> None:
@@ -459,12 +481,11 @@ class App:
             print(f"\n  ! 저장 파일이 손상되어 백업하고 새로 시작했습니다: {p}")
         missed = self.engine.startup()
         if missed:
-            print(f"\n  꺼져 있던 동안 놓친 알람 {len(missed)}개:")
+            print(f"\n  놓친 알람 {len(missed)}개 (꺼져 있었거나 응답 없이 종료됨):")
             for r in missed[-20:]:
                 name, label, _, _ = self._label(r)
                 print(f"    - {format_time(r.when)}  [{name}] {label}")
-        stop = threading.Event()
-        threading.Thread(target=self.engine.run, args=(stop,), daemon=True).start()
+        self._start_engine()
         threading.Thread(target=self._check_update_bg, daemon=True).start()
         print("\n  이 창이 열려 있어야 알람이 울립니다. 최소화해 두세요.")
         cmds = {"1": self.cmd_list, "2": self.cmd_add, "3": self.cmd_edit, "4": self.cmd_toggle,
@@ -482,10 +503,11 @@ class App:
         except (Quit, KeyboardInterrupt):
             pass
         finally:
-            stop.set()
+            self.stop.set()
             self.engine.wake()
             self.player.stop()
-            self.store.save()
+            if not self.skip_final_save:
+                self.store.save()
 
 
 def main() -> None:

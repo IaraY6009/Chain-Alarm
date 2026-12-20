@@ -33,6 +33,11 @@ class ModelTest(unittest.TestCase):
             lambda d: d["steps"][0].update(offset_sec=-1),
             lambda d: d["steps"][0].update(offset_sec=7 * 86400 + 1),
             lambda d: d["steps"][0].update(offset_sec=10 ** 12),
+            lambda d: d["anchor"].update(repeat="false"),
+            lambda d: d.update(enabled="true"),
+            lambda d: d["steps"][0].update(enabled=1),
+            lambda d: d["anchor"].update(days=None),
+            lambda d: d.update(name=123),
         ]
         for i, m in enumerate(mutations):
             d = Template.from_dict(good).to_dict()
