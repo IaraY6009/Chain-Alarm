@@ -17,76 +17,10 @@ from .sound import Player, add_sound, ensure_default, list_sounds, resolve
 from .instance import SingleInstance
 from .store import Store, StoreReadError, default_dir
 
-DAY_NAMES = "월화수목금토일"
+from .text import (DAY_NAMES, format_days, format_duration, format_time, parse_days,  # noqa: F401
+                   parse_duration, parse_int)
+
 LINE = "=" * 44
-
-
-# ---------- 입력 해석 ----------
-def parse_duration(s: str) -> int:
-    """'1h30m', '45m', '90s', '1:30:00', '2:30'(분:초), '1시간 5분', '10'(분) -> 초."""
-    s = s.strip().lower().replace(" ", "")
-    if not s:
-        raise ValueError("시간을 입력하세요.")
-    if ":" in s:
-        parts = s.split(":")
-        if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts):
-            raise ValueError("시간 형식이 올바르지 않습니다.")
-        nums = [int(p) for p in parts]
-        total = nums[0] * 3600 + nums[1] * 60 + nums[2] if len(nums) == 3 else nums[0] * 60 + nums[1]
-    elif s.isdigit():
-        total = int(s) * 60
-    else:
-        units = {"h": 3600, "시간": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
-        tokens = re.findall(r"(\d+)(h|m|s|시간|분|초)", s)
-        if not tokens or "".join(n + u for n, u in tokens) != s:
-            raise ValueError("시간 형식이 올바르지 않습니다. 예: 30m, 1h30m, 90s, 1:30:00")
-        total = sum(int(n) * units[u] for n, u in tokens)
-    if total <= 0:
-        raise ValueError("1초 이상이어야 합니다.")
-    if total > MAX_OFFSET_SEC:
-        raise ValueError("간격은 최대 7일(168시간)입니다.")
-    return total
-
-
-def parse_int(s: str) -> int:
-    try:
-        return int(s.strip())
-    except ValueError:
-        raise ValueError("숫자를 입력하세요.") from None
-
-
-def parse_days(s: str) -> list[int]:
-    s = s.strip().replace(" ", "")
-    if s in ("", "매일"):
-        return []
-    if s == "평일":
-        return [0, 1, 2, 3, 4]
-    if s == "주말":
-        return [5, 6]
-    if all(c in DAY_NAMES for c in s):
-        return sorted({DAY_NAMES.index(c) for c in s})
-    try:
-        days = sorted({int(x) for x in s.split(",") if x != ""})
-    except ValueError:
-        raise ValueError("요일 형식이 올바르지 않습니다. 예: 월수금, 평일, 0,2,4") from None
-    if not days or any(d < 0 or d > 6 for d in days):
-        raise ValueError("요일 번호는 0(월)~6(일)입니다.")
-    return days
-
-
-def format_duration(sec: int) -> str:
-    h, rem = divmod(sec, 3600)
-    m, s = divmod(rem, 60)
-    parts = [f"{h}시간" if h else "", f"{m}분" if m else "", f"{s}초" if s else ""]
-    return " ".join(p for p in parts if p) or "0초"
-
-
-def format_time(t: datetime) -> str:
-    return f"{t.month}/{t.day}({DAY_NAMES[t.weekday()]}) {t:%H:%M:%S}"
-
-
-def format_days(days: list[int]) -> str:
-    return "매일" if not days else "".join(DAY_NAMES[d] for d in days)
 
 
 def _bring_to_front() -> None:

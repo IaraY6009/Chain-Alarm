@@ -1,6 +1,7 @@
 import unittest
 
-from chainalarm.ui import format_duration, parse_days, parse_duration
+from chainalarm.model import Anchor, Step, Template
+from chainalarm.text import describe_start, format_days, format_duration, parse_days, parse_duration, parse_int
 
 
 class ParseTest(unittest.TestCase):
@@ -30,6 +31,23 @@ class ParseTest(unittest.TestCase):
     def test_format_duration(self):
         self.assertEqual(format_duration(5400), "1시간 30분")
         self.assertEqual(format_duration(90), "1분 30초")
+
+    def test_parse_int(self):
+        self.assertEqual(parse_int(" 12 "), 12)
+        with self.assertRaises(ValueError) as cm:
+            parse_int("abc")
+        self.assertIn("숫자", str(cm.exception))
+
+    def test_describe_start(self):
+        def t(days, h, m, repeat=True, type_="static"):
+            return Template("x", "x", type_, False, 5, Anchor(days, h, m, repeat), [])
+        self.assertEqual(describe_start(t([0, 1, 2, 3, 4], 7, 30)), "평일 07:30")
+        self.assertEqual(describe_start(t([], 8, 0, repeat=False)), "매일 08:00 (1회)")
+        self.assertEqual(describe_start(t([0, 2, 4], 9, 5)), "월수금 09:05")
+        self.assertEqual(describe_start(t([5, 6], 10, 0)), "주말 10:00")
+        dyn = Template("d", "d", "dynamic_chain", False, 5, None, [Step("a", 60)])
+        self.assertEqual(describe_start(dyn), "켠 순간부터")
+        self.assertEqual(format_days([0, 1, 2, 3, 4]), "평일")
 
 
 if __name__ == "__main__":
