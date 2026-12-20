@@ -152,6 +152,13 @@ class Store:
         with self.lock:
             self.templates.append(t)
 
+    def replace(self, t: Template) -> None:
+        """같은 id의 템플릿을 교체한다(편집 저장)."""
+        for i, x in enumerate(self.templates):
+            if x.id == t.id:
+                self.templates[i] = t
+                return
+
     def remove(self, id: str) -> None:
         with self.lock:
             self.templates = [t for t in self.templates if t.id != id]
