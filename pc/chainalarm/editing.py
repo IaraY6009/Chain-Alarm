@@ -83,7 +83,11 @@ def save_draft(store: Store, engine: Engine, d: Draft, existing_id: str | None, 
     if existing_id is None:
         t = build_template(d, new_id())
         store.add(t)
-        store.save()
+        try:
+            store.save()
+        except OSError:
+            store.remove(t.id)  # 저장 실패 뒤 다시 [저장]하면 같은 템플릿이 두 개 생기지 않게
+            raise
         if enable_now:
             engine.set_enabled(t.id, True)
         return t

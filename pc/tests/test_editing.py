@@ -112,6 +112,17 @@ class EditingTest(unittest.TestCase):
         reloaded.load()
         self.assertIsNotNone(reloaded.get(t.id))
 
+    def test_new_template_save_failure_does_not_duplicate(self):
+        d = draft_from(None)
+        d.name = "알람"
+        def fail(data=True):
+            raise OSError("locked by antivirus")
+        self.store.save = fail
+        for _ in range(2):  # 저장 실패 뒤 다시 [저장]을 눌러도 하나도 늘지 않아야 한다
+            with self.assertRaises(OSError):
+                save_draft(self.store, self.eng, d, None, enable_now=False)
+        self.assertEqual(self.store.templates, [])
+
     def test_deleted_while_editing(self):
         self.once_chain()
         d = draft_from(self.store.get("c"))

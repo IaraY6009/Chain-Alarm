@@ -31,6 +31,8 @@ def flash(win: tk.Misc) -> None:
 
 
 class RingWindow(tk.Toplevel):
+    never_blocked = True  # 모달 창이 이 창의 입력을 막지 않게 한다(common.modal 참고)
+
     def __init__(self, parent: tk.Misc, controller: AlarmController, on_change: Callable[[], None]):
         super().__init__(parent)
         self.withdraw()
@@ -70,7 +72,9 @@ class RingWindow(tk.Toplevel):
         if r is None:
             self.ring = None
             self.withdraw()
+            self._restore_grab()
             return
+        self._release_grab()
         if r != self.ring:
             self.ring = r
             name, label, _, snooze = self.controller.label(r)
@@ -91,6 +95,22 @@ class RingWindow(tk.Toplevel):
             self.focus_force()
         except tk.TclError:
             pass
+
+    def _release_grab(self) -> None:
+        """편집 창 같은 모달 창이 입력을 잡고 있으면 알람 창 단추가 눌리지 않으므로 잠시 풀어 둔다."""
+        g = self.grab_current()
+        if g is not None and g is not self:
+            self._grabbed = g
+            g.grab_release()
+
+    def _restore_grab(self) -> None:
+        g, self._grabbed = getattr(self, "_grabbed", None), None
+        if g is not None:
+            try:
+                if g.winfo_exists():
+                    g.grab_set()
+            except tk.TclError:
+                pass
 
     def on_close(self) -> None:
         self.hint_label.config(text="완료 또는 미루기를 눌러 주세요.")

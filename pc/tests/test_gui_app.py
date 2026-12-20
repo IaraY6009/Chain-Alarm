@@ -5,7 +5,9 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+from chainalarm.editing import draft_from
 from chainalarm.gui.app import GuiApp
+from chainalarm.gui.editor import EditorDialog
 from chainalarm.model import Anchor, Step, Template
 from chainalarm.schedule import Ring
 from chainalarm.store import Store
@@ -80,6 +82,28 @@ class GuiAppTest(unittest.TestCase):
         self.app.ring.on_close()
         self.assertEqual(self.app.ring.state(), "normal")
         self.assertIn("완료 또는 미루기", self.app.ring.hint_label.cget("text"))
+
+    def test_ring_window_usable_while_editor_open(self):
+        self.app.show()
+        dlg = EditorDialog(self.root, draft_from(None), [], True, lambda d, e: None)
+        self.root.update()
+        self.assertIsNotNone(self.root.grab_current())  # 편집 창이 입력을 잡고 있다
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
+        self.root.update()
+        self.assertIsNone(self.root.grab_current())  # 알람 창 단추가 눌리도록 잡기를 푼다
+        self.app.ring.complete_btn.invoke()
+        self.root.update()
+        self.assertEqual(self.root.grab_current(), dlg)  # 응답 뒤 편집 창이 다시 모달
+        dlg.destroy()
+
+    def test_editor_opened_during_alarm_does_not_block_it(self):
+        self.app.show()
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
+        self.root.update()
+        dlg = EditorDialog(self.root, draft_from(None), [], True, lambda d, e: None)
+        self.root.update()
+        self.assertIsNone(self.root.grab_current())
+        dlg.destroy()
 
     def test_main_list_shows_templates(self):
         self.app.controller.engine.set_enabled("s1", True)

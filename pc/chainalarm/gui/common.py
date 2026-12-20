@@ -56,6 +56,9 @@ def modal(win: tk.Toplevel, parent: tk.Misc) -> None:
     """부모가 보이면 그 위에 붙이고 입력을 잡는다(숨은 부모에 붙이면 창이 안 보이므로)."""
     if parent.winfo_viewable():
         win.transient(parent)
+    root = win._root()
+    if any(getattr(w, "never_blocked", False) and w.winfo_viewable() for w in root.winfo_children()):
+        return  # 알람 창이 떠 있으면 입력을 잡지 않는다(완료/미루기 단추가 막히지 않게)
     try:
         win.grab_set()
     except tk.TclError:
