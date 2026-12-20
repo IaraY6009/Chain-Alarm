@@ -1,3 +1,4 @@
+import gc
 import tkinter as tk
 import unittest
 
@@ -18,6 +19,8 @@ class EditorTest(unittest.TestCase):
 
     def tearDown(self):
         self.root.destroy()
+        self.root = None
+        gc.collect()
 
     def open(self, draft, is_new=False, on_save=None):
         dlg = EditorDialog(self.root, draft, ["bell.wav"], is_new, on_save or (lambda d, e: self.saved.append((d, e))))

@@ -1,3 +1,3 @@
-from chainalarm.ui import main
+from chainalarm.gui.app import main
 
 main()
