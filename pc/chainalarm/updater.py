@@ -52,7 +52,9 @@ def check(current: str, fetch: Callable[[str], bytes] = _http_get) -> Release | 
     return None
 
 
-def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get) -> None:
+def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get,
+          before_swap: Callable[[], None] | None = None) -> None:
+    """내려받아 확인한 뒤 before_swap(엔진 정지/저장)을 부르고 exe를 바꿔 새 버전을 실행한다."""
     exe = Path(exe)
     new = exe.with_name(exe.name + ".new")
     old = exe.with_name(exe.name + ".old")
@@ -66,6 +68,8 @@ def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get) ->
         f.write(data)
         f.flush()
         os.fsync(f.fileno())  # 교체 직후 전원이 꺼져도 잘린 exe가 남지 않게
+    if before_swap:
+        before_swap()
     if old.exists():
         old.unlink()
     os.replace(exe, old)  # 실행 중인 exe도 이름 변경은 가능

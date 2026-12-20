@@ -92,7 +92,7 @@ object Notifications {
         try {
             // 다른 "놓친 알람" 알림은 덮어쓰지 않고, 같은 알람을 다시 알릴 때는 같은 알림을 갱신한다
             val key = rings.firstOrNull()?.let { epoch(it.time).toLong() } ?: (System.currentTimeMillis() / 1000)
-            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (key % 100000).toInt(), n)
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_MISSED_BASE + (key % 2_000_000_000L).toInt(), n)
         } catch (_: SecurityException) {
         }
     }

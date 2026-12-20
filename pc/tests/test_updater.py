@@ -71,6 +71,17 @@ class UpdaterTest(unittest.TestCase):
             self.assertEqual(exe.read_bytes(), b"old")
             popen.assert_not_called()
 
+    def test_before_swap_runs_after_download_before_replace(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "ChainAlarm.exe"
+            exe.write_bytes(b"old")
+            order = []
+            with mock.patch.object(updater.subprocess, "Popen"):
+                apply(Release("2.0.0", URL, len(EXE)), exe,
+                      fetch=lambda url: order.append("fetch") or EXE,
+                      before_swap=lambda: order.append("swap:" + exe.read_bytes().decode()))
+            self.assertEqual(order, ["fetch", "swap:old"])
+
     def test_apply_empty_download_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
             exe = Path(d) / "ChainAlarm.exe"

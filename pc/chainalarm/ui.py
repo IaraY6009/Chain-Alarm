@@ -113,7 +113,7 @@ class App:
         self.store = store
         self.alarms: "queue.Queue[Ring]" = queue.Queue()
         self.player = Player()
-        self.engine = Engine(store, self.on_ring, on_missed=self.on_missed)
+        self.engine = Engine(store, self.on_ring, on_missed=self.on_missed, on_error=self._print_async)
         self.update: updater.Release | None = None
         self._prompt = ""
         self._out = threading.Lock()
@@ -177,6 +177,15 @@ class App:
                         self._silencer.cancel()
                     return
                 ring = self.alarms.get_nowait()
+            try:
+                self._respond(ring)
+            except BaseException:
+                # Ctrl+C 등으로 응답이 끊기면 알람을 큐 앞에 되돌려 다시 응답할 수 있게 한다
+                with self._sound:
+                    self.alarms.queue.appendleft(ring)
+                raise
+
+    def _respond(self, ring: Ring) -> None:
             name, label, _, snooze_default = self._label(ring)
             print(f"\n{LINE}\n  알람: [{name}] {label}\n  울린 시각: {format_time(ring.when)}")
             while True:
@@ -415,7 +424,7 @@ class App:
                 restored = Template.from_dict(backup)
                 t.__dict__.update(restored.__dict__)
                 continue
-            if anchor_changed and t.enabled and uses_base(t):
+            if anchor_changed and t.enabled:  # 1회<->반복 전환 시 남은 base가 알람을 막지 않도록 다시 계산
                 self.engine.set_enabled(t.id, True)
             self.save()
 
@@ -488,16 +497,22 @@ class App:
             return
         if not self.ask_yes(f"  v{self.update.version}으로 업데이트하고 다시 시작할까요?", True):
             return
-        # 새 버전과 동시에 돌지 않도록 엔진을 먼저 멈추고 상태를 저장한다
-        self.stop.set()
-        self.engine.wake()
-        try:
+        stopped = []
+
+        def before_swap() -> None:
+            # 새 버전과 동시에 돌지 않도록 교체 직전에 엔진을 멈추고 상태를 저장한다(내려받는 동안은 계속 울림)
+            self.stop.set()
+            self.engine.wake()
+            stopped.append(True)
             self.store.save()
+
+        try:
             print("  내려받는 중...")
-            updater.apply(self.update, Path(sys.executable))
+            updater.apply(self.update, Path(sys.executable), before_swap=before_swap)
         except Exception as e:
             print(f"  ! 업데이트 실패: {e}")
-            self._start_engine()
+            if stopped:
+                self._start_engine()
             return
         print("  새 버전을 실행합니다.")
         self.skip_final_save = True
@@ -526,9 +541,9 @@ class App:
             for r in missed[-20:]:
                 name, label, _, _ = self._label(r)
                 print(f"    - {format_time(r.when)}  [{name}] {label}")
-        self._start_engine()
-        for r in self.engine.unanswered():  # 응답 없이 종료된 알람은 다시 울린다
+        for r in self.engine.unanswered():  # 응답 없이 종료된 알람은 다시 울린다(엔진 시작 전에 읽어 중복 방지)
             self.on_ring(r)
+        self._start_engine()
         threading.Thread(target=self._check_update_bg, daemon=True).start()
         print("\n  이 창이 열려 있어야 알람이 울립니다. 최소화해 두세요.")
         cmds = {"1": self.cmd_list, "2": self.cmd_add, "3": self.cmd_edit, "4": self.cmd_toggle,

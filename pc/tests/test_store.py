@@ -72,7 +72,7 @@ class StoreTest(unittest.TestCase):
         s.save()
         from unittest import mock
         from chainalarm.store import StoreReadError
-        with mock.patch("pathlib.Path.read_text", side_effect=PermissionError("locked")), \
+        with mock.patch("pathlib.Path.read_bytes", side_effect=PermissionError("locked")), \
                 mock.patch("time.sleep"):
             with self.assertRaises(StoreReadError):
                 Store(self.dir).load()
@@ -92,6 +92,15 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(s.data_readonly)
         s.save()
         self.assertEqual((self.dir / "data.json").read_text(encoding="utf-8"), "{")
+
+    def test_non_utf8_file_is_treated_as_corruption(self):
+        d = Path(self._tmp.name) if hasattr(self, "_tmp") else None
+        tmpdir = tempfile.mkdtemp()
+        (Path(tmpdir) / "data.json").write_bytes("{\"schema\":1,\"templates\":[{\"name\":\"알람\"}]}".encode("cp949"))
+        s = Store(Path(tmpdir))
+        s.load()  # 예외 없이 복구되어야 한다
+        self.assertEqual(s.templates, [])
+        self.assertEqual(len(s.recovered), 1)
 
     def test_import_accepts_utf8_bom(self):
         s = Store(self.dir)

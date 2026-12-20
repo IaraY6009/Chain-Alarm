@@ -103,7 +103,7 @@ class Store:
             return None
         for attempt in range(3):
             try:
-                text = path.read_text(encoding="utf-8-sig")
+                raw = path.read_bytes()
                 break
             except OSError as e:
                 err = e
@@ -111,7 +111,8 @@ class Store:
         else:
             raise StoreReadError(f"{path} 파일을 읽을 수 없습니다: {err}")
         try:
-            return parse(json.loads(text))
+            # 메모장 ANSI 저장 등 UTF-8이 아닌 파일도 손상으로 처리(UnicodeDecodeError는 ValueError)
+            return parse(json.loads(raw.decode("utf-8-sig")))
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             bak = _backup(path)
             if bak is not None:

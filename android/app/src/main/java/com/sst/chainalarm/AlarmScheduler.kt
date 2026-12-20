@@ -23,8 +23,17 @@ object AlarmScheduler {
     fun armRetry(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pending = Repo.use(ctx) { _, e -> e.pending().isNotEmpty() }
-        if (pending) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + RETRY_MS, retryIntent(ctx))
-        else am.cancel(retryIntent(ctx))
+        if (!pending) {
+            am.cancel(retryIntent(ctx))
+            return
+        }
+        val at = System.currentTimeMillis() + RETRY_MS
+        // 정확한 알람이어야 백그라운드에서 울림 서비스(포그라운드 서비스)를 다시 시작할 수 있다
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, retryIntent(ctx))
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, retryIntent(ctx))
+        }
     }
 
     private fun alarmIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(

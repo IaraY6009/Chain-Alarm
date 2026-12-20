@@ -18,8 +18,11 @@ PENDING_MAX_AGE = timedelta(hours=12)  # 응답 없는 알람을 다시 울리�
 class Engine:
     def __init__(self, store: Store, on_ring: Callable[[Ring], None],
                  clock: Callable[[], datetime] = datetime.now,
-                 on_missed: Callable[[list[Ring]], None] | None = None):
+                 on_missed: Callable[[list[Ring]], None] | None = None,
+                 on_error: Callable[[str], None] | None = None):
         self.store = store
+        # 엔진 스레드가 콘솔 출력에 막히지 않도록 UI가 비동기 출력 함수를 넘긴다
+        self.on_error = on_error or print
         self.on_ring = on_ring
         self.on_missed = on_missed
         self.clock = clock
@@ -84,7 +87,7 @@ class Engine:
         try:
             self.store.save(data=data)
         except OSError as e:
-            print(f"\n  ! 상태 저장 실패: {e} (알람은 계속 울립니다)")
+            self.on_error(f"\n  ! 상태 저장 실패: {e} (알람은 계속 울립니다)")
 
     def unanswered(self) -> list[Ring]:
         """울렸지만 응답 없이 종료된 알람(12시간 이내) - 다시 울린다."""
@@ -187,7 +190,7 @@ class Engine:
             try:
                 secs = self.tick()
             except Exception:  # 스레드가 죽으면 알람이 멈추므로 계속 돈다
-                traceback.print_exc()
+                self.on_error(traceback.format_exc())
                 secs = MAX_SLEEP
             self._wake.wait(secs)
             self._wake.clear()

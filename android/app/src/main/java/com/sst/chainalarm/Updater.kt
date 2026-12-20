@@ -39,7 +39,6 @@ object Updater {
     }
 
     suspend fun check(current: String): Release? = withContext(Dispatchers.IO) {
-        autoChecked = true
         val c = open(API_URL).apply { setRequestProperty("Accept", "application/vnd.github+json") }
         try {
             val doc = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
@@ -56,6 +55,7 @@ object Updater {
                 }
             }
             latest = found
+            autoChecked = true // 실패(네트워크 없음 등)했다면 다음에 화면을 열 때 다시 확인
             found
         } catch (e: Exception) {
             null

@@ -84,6 +84,8 @@ class RingService : Service() {
     private var focus: AudioFocusRequest? = null
     private val handler = Handler(Looper.getMainLooper())
     private val silence = Runnable { silenceNow() }
+    private var silenced = false
+    private var lastCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -144,7 +146,9 @@ class RingService : Service() {
         val all = Repo.use(this) { _, e -> e.pending() }
         val head = all.firstOrNull() ?: return stopAll()
         startFg(Notifications.ringing(this, head))
-        if (playingFor != head) play(head)
+        // 자동으로 소리를 끈 뒤에 새 알람이 오면 다시 울린다
+        if (playingFor != head || (silenced && all.size > lastCount)) play(head)
+        lastCount = all.size
         _current.value = head
         _pending.value = all.size
         // 화면이 켜져 있을 때는 전체 화면 알림 대신 알림만 뜨므로 직접 열기도 시도(백그라운드면 시스템이 막음)
@@ -167,6 +171,7 @@ class RingService : Service() {
 
     private fun play(r: Ring) {
         stopSound()
+        silenced = false
         playingFor = r
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -203,6 +208,7 @@ class RingService : Service() {
         val r = playingFor
         stopSound()
         playingFor = r
+        silenced = true
     }
 
     private fun vibrator(): Vibrator =
