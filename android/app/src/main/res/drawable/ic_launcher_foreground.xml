@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- clock face -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="5"
+        android:pathData="M54,30a20,20 0 1,0 0.01,0z" />
+    <!-- hands -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
+        android:strokeLineCap="round" android:pathData="M54,38 L54,50 L62,56" />
+    <!-- bells -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M33,33 l8,-8 a6,6 0 0,0 -8,8z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M75,33 l-8,-8 a6,6 0 0,1 8,8z" />
+    <!-- chain links -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFD166" android:strokeWidth="4"
+        android:pathData="M38,80 h10 a5,5 0 0,0 0,-10 h-10 a5,5 0 0,0 0,10z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFD166" android:strokeWidth="4"
+        android:pathData="M60,80 h10 a5,5 0 0,0 0,-10 h-10 a5,5 0 0,0 0,10z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFD166" android:strokeWidth="4"
+        android:pathData="M47,75 h14" />
+</vector>

@@ -1,0 +1,202 @@
+package com.sst.chainalarm.core
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class ModelStoreTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun sample(type: String = "static_chain") = Template(
+        id = newId(), name = "t", type = type, enabled = true, snoozeMin = 5,
+        anchor = if (type == "dynamic_chain") null else Anchor(listOf(0, 2), 8, 0, true, "a", null),
+        steps = if (type == "static") emptyList() else listOf(Step("s1", 600, "x.wav", true), Step("s2", 300, null, false)),
+    )
+
+    @Test fun roundTrip() {
+        for (type in TYPES) {
+            val t = sample(type)
+            assertEquals(t, Template.fromJson(JSONObject(t.toJson().toString())))
+        }
+    }
+
+    @Test fun rejectsInvalid() {
+        val mutations: List<(JSONObject) -> Unit> = listOf(
+            { it.put("type", "weird") },
+            { it.put("snooze_min", 0) },
+            { it.put("snooze_min", 31) },
+            { it.getJSONObject("anchor").put("hour", 24) },
+            { it.getJSONObject("anchor").put("days", org.json.JSONArray(listOf(7))) },
+            { it.getJSONArray("steps").getJSONObject(0).put("offset_sec", 0) },
+            { it.getJSONArray("steps").getJSONObject(0).put("offset_sec", 7 * 86400 + 1) },
+            { it.getJSONObject("anchor").put("repeat", "false") },
+            { it.put("enabled", "true") },
+            { it.put("anchor", JSONObject.NULL) },
+            { it.put("type", "dynamic_chain"); it.put("steps", org.json.JSONArray()) },
+        )
+        mutations.forEachIndexed { i, m ->
+            val d = JSONObject(sample().toJson().toString())
+            m(d)
+            try {
+                Template.fromJson(d)
+                fail("mutation $i should be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    @Test fun alarmsCumulative() {
+        val t = sample().copy(steps = listOf(Step("a", 600, null, true), Step("b", 300, null, true)))
+        assertEquals(listOf(0, 600, 900), t.alarms().map { it.offsetSec })
+        val d = sample("dynamic_chain").copy(steps = listOf(Step("a", 60, null, true), Step("b", 120, null, true)))
+        assertEquals(listOf(60, 180), d.alarms().map { it.offsetSec })
+    }
+
+    @Test fun readsPcExport() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        assertEquals(2, s.importJson(PC_EXPORT))
+        val a = s.templates[0]
+        assertEquals("아침 약", a.name)
+        assertEquals(listOf(0, 1, 2, 3, 4), a.anchor!!.days)
+        assertEquals(1800, a.steps[0].offsetSec)
+        assertEquals("beep.wav", a.steps[0].sound)
+        assertFalse(a.enabled) // 가져온 템플릿은 꺼진 상태
+        assertEquals("dynamic_chain", s.templates[1].type)
+    }
+
+    @Test fun exportIsPcCompatible() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        s.importJson(PC_EXPORT)
+        val doc = JSONObject(s.exportJson())
+        assertEquals(1, doc.getInt("schema"))
+        val t = doc.getJSONArray("templates").getJSONObject(0)
+        assertEquals(1800, t.getJSONArray("steps").getJSONObject(0).getInt("offset_sec"))
+        assertEquals(5, t.getInt("snooze_min"))
+    }
+
+    @Test fun importTwiceGetsNewIds() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        s.importJson(PC_EXPORT)
+        s.importJson(PC_EXPORT)
+        assertEquals(4, s.templates.map { it.id }.toSet().size)
+    }
+
+    @Test fun importInvalidAddsNothing() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        val bad = JSONObject(PC_EXPORT)
+        bad.getJSONArray("templates").put(JSONObject().put("type", "weird"))
+        try {
+            s.importJson(bad.toString()); fail()
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            s.importJson("not json"); fail()
+        } catch (_: IllegalArgumentException) {
+        }
+        assertTrue(s.templates.isEmpty())
+    }
+
+    @Test fun saveLoadRoundTrip() {
+        val dir = tmp.newFolder()
+        val s = Store(dir).apply { load() }
+        val t = sample()
+        s.add(t)
+        s.state.bases[t.id] = 123.0
+        s.state.snoozes.add(Snooze(t.id, 1, 456.0))
+        s.save()
+        val s2 = Store(dir).apply { load() }
+        assertEquals(listOf(t), s2.templates)
+        assertEquals(123.0, s2.state.bases[t.id]!!, 0.0)
+        assertEquals(Snooze(t.id, 1, 456.0), s2.state.snoozes[0])
+    }
+
+    @Test fun corruptStateResets() {
+        val dir = tmp.newFolder()
+        File(dir, "state.json").writeText("""{"bases":{"x":"abc"},"snoozes":[1]}""")
+        File(dir, "data.json").writeText("{")
+        val s = Store(dir).apply { load() }
+        assertTrue(s.templates.isEmpty())
+        assertTrue(s.state.bases.isEmpty())
+        assertEquals(2, s.recovered.size)
+        assertEquals(2, dir.listFiles()!!.count { it.name.endsWith(".bak") })
+    }
+
+    @Test fun removeClearsState() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        val t = sample()
+        s.add(t)
+        s.state.bases[t.id] = 1.0
+        s.state.snoozes.add(Snooze(t.id, 0, 1.0))
+        s.remove(t.id)
+        assertNull(s.get(t.id))
+        assertTrue(s.state.bases.isEmpty())
+        assertTrue(s.state.snoozes.isEmpty())
+    }
+
+    @Test fun saveStateOnlyKeepsData() {
+        val dir = tmp.newFolder()
+        val s = Store(dir).apply { load() }
+        s.add(sample())
+        s.save()
+        File(dir, "data.json").delete()
+        s.save(data = false)
+        assertFalse(File(dir, "data.json").exists())
+        assertTrue(File(dir, "state.json").exists())
+    }
+
+    companion object {
+        val PC_EXPORT = """{
+  "schema": 1,
+  "templates": [
+    {
+      "id": "a1",
+      "name": "아침 약",
+      "type": "static_chain",
+      "enabled": true,
+      "snooze_min": 5,
+      "anchor": {
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "hour": 8,
+        "minute": 0,
+        "repeat": true,
+        "label": "기상",
+        "sound": null
+      },
+      "steps": [
+        {
+          "label": "식후 약",
+          "offset_sec": 1800,
+          "sound": "beep.wav",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "name": "세탁",
+      "type": "dynamic_chain",
+      "enabled": false,
+      "snooze_min": 10,
+      "anchor": null,
+      "steps": [
+        {
+          "label": "세탁 끝",
+          "offset_sec": 3600,
+          "sound": null,
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}"""
+    }
+}

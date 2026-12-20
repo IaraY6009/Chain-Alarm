@@ -38,4 +38,41 @@ build.bat                  # 테스트 후 dist\ChainAlarm.exe 생성 (PyInstall
 3. `gh release create v1.0.1 pc/dist/ChainAlarm.exe --title v1.0.1 --notes "변경 내용"`
 
 설치된 앱이 실행될 때 최신 릴리스를 확인합니다. 새 버전이 있으면 메뉴 9번으로 앱 안에서 업데이트할 수 있습니다.
-Android 버전이 생기면 같은 릴리스에 `ChainAlarm.apk`를 함께 올립니다.
+
+## Android 버전
+
+### 설치
+[Releases](https://github.com/IaraY6009/Chain-Alarm/releases)에서 `ChainAlarm.apk`를 내려받아 설치합니다. "출처를 알 수 없는 앱" 설치를 허용해야 합니다.
+처음 실행할 때 **알림 권한**을 허용해야 알람 화면이 뜹니다. Android 14 이상에서는 **전체 화면 알림** 권한도 필요하며, 앱 화면 상단 안내에서 바로 설정할 수 있습니다.
+
+### 동작 방식
+- **앱이 꺼져 있어도 울립니다.** 가장 가까운 알람 하나를 `AlarmManager.setAlarmClock`으로 예약합니다. 알람이 울리면 다음 알람을 다시 예약합니다.
+- 재부팅, 시간 변경, 앱 업데이트 뒤에는 예약을 자동으로 다시 겁니다. 전원이 꺼져 있던 동안 지난 알람은 "놓친 알람" 알림으로 알려 줍니다.
+- 알람이 울리면 잠금 화면 위에 알람 화면이 뜹니다. [완료]를 누르거나, 1~30분을 골라 [미루기]를 누를 수 있습니다. 알림의 버튼으로도 응답할 수 있습니다.
+- 템플릿 JSON 형식은 PC 버전과 같습니다. 메뉴에서 가져오기와 내보내기를 할 수 있습니다.
+- 앱 안 업데이트: 새 릴리스가 있으면 목록 위에 배너가 나옵니다. [업데이트]를 누르면 APK를 내려받은 뒤 시스템 설치 화면이 열리고, 사용자가 "설치"를 한 번 눌러야 합니다(Android 정책).
+
+### 빌드
+요구사항: Android SDK 35, JDK 17 이상(Android Studio의 JBR 사용 가능).
+```
+cd android
+./gradlew testDebugUnitTest     # core 단위 테스트
+./gradlew assembleRelease       # app/build/outputs/apk/release/app-release.apk
+```
+릴리스 서명에는 `android/keystore.properties`가 필요합니다(git에서 제외됨).
+```
+storeFile=C:/Users/<사용자>/.chainalarm/release.jks
+storePassword=...
+keyAlias=chainalarm
+keyPassword=...
+```
+> **키스토어(`release.jks`)와 비밀번호를 반드시 백업하세요.** 키를 잃어버리면 이미 설치된 앱을 업데이트할 수 없고, 사용자가 앱을 지운 뒤 다시 설치해야 합니다.
+
+## 릴리스 절차 (PC와 Android 공통)
+1. 버전을 올립니다. PC는 `pc/chainalarm/__init__.py`의 `__version__`, Android는 `android/app/build.gradle.kts`의 `versionName`과 `versionCode`(major·10000 + minor·100 + patch)입니다.
+2. `pc\build.bat`과 `cd android && ./gradlew assembleRelease`로 빌드합니다.
+3. 두 파일을 같은 태그로 올립니다.
+```
+cp android/app/build/outputs/apk/release/app-release.apk ChainAlarm.apk
+gh release create vX.Y.Z pc/dist/ChainAlarm.exe ChainAlarm.apk --title vX.Y.Z --notes "변경 내용"
+```

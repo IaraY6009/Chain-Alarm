@@ -1,0 +1,54 @@
+package com.sst.chainalarm
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.sst.chainalarm.core.epoch
+
+/** 가장 가까운 알람 하나만 setAlarmClock으로 예약한다(앱이 꺼져 있어도, Doze 중에도 정확히 울림). */
+object AlarmScheduler {
+    const val ACTION_ALARM = "com.sst.chainalarm.ALARM"
+
+    private fun alarmIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
+        ctx, 0, Intent(ctx, AlarmReceiver::class.java).setAction(ACTION_ALARM),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun reschedule(ctx: Context) {
+        val next = Repo.use(ctx) { _, e -> e.nextRingTime() }
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = alarmIntent(ctx)
+        if (next == null) {
+            am.cancel(pi)
+            return
+        }
+        val ms = Math.round(epoch(next) * 1000)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
+        } else {
+            val show = PendingIntent.getActivity(
+                ctx, 1, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(ms, show), pi)
+        }
+    }
+
+    /** 지난 알람을 처리(울림/놓친 알람 알림)하고 다음 알람을 예약한다. */
+    fun process(ctx: Context) {
+        val c = Repo.use(ctx) { _, e -> e.collect() }
+        // 울림 처리에 실패해도 체인이 끊기지 않도록 다음 알람을 먼저 예약한다
+        reschedule(ctx)
+        var missed = c.missed
+        if (c.ring.isNotEmpty()) {
+            try {
+                RingService.refresh(ctx)
+            } catch (e: Exception) {
+                missed = missed + c.ring
+            }
+        }
+        if (missed.isNotEmpty()) Notifications.missed(ctx, missed)
+        Repo.changed()
+    }
+}
