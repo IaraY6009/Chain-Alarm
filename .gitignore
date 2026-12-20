@@ -1,0 +1,13 @@
+__pycache__/
+build/
+dist/
+*.spec
+.superpowers/
+# Android
+.gradle/
+local.properties
+*.iml
+.idea/
+keystore.properties
+*.jks
+*.keystore
