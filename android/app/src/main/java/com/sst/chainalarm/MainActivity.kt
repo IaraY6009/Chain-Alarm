@@ -73,8 +73,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AlarmScheduler.process(this)
-        Repo.use(this) { s, _ -> s.recovered.toList().also { s.recovered.clear() } }.forEach {
-            toast(this, "저장 파일이 손상되어 백업하고 새로 시작했습니다: ${it.name}")
+        // 알림을 지웠거나 권한이 없어도, 앱을 열면 울리는 알람에 응답할 수 있게 한다
+        if (Repo.use(this) { _, e -> e.pending() }.isNotEmpty()) {
+            startActivity(Intent(this, RingActivity::class.java))
         }
     }
 }

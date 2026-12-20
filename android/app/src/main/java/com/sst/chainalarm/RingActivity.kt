@@ -1,6 +1,5 @@
 package com.sst.chainalarm
 
-import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -31,7 +30,6 @@ class RingActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
         setContent { MaterialTheme { RingScreen() } }
     }
 
@@ -55,7 +53,7 @@ class RingActivity : ComponentActivity() {
             if (pending > 1) Text("대기 중인 알람 ${pending - 1}개 더", color = Color.White.copy(alpha = 0.7f))
             Spacer(Modifier.height(48.dp))
             Button(
-                onClick = { RingService.respond(this@RingActivity, RingService.ACT_DONE) },
+                onClick = { RingService.respond(this@RingActivity, RingService.ACT_DONE, r) },
                 modifier = Modifier.fillMaxWidth().height(64.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD166), contentColor = Color.Black),
             ) { Text("완료", fontSize = 22.sp) }
@@ -67,7 +65,7 @@ class RingActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = { RingService.respond(this@RingActivity, RingService.ACT_SNOOZE, minutes) },
+                onClick = { RingService.respond(this@RingActivity, RingService.ACT_SNOOZE, r, minutes) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text("${minutes}분 미루기", color = Color.White, fontSize = 20.sp) }
         }

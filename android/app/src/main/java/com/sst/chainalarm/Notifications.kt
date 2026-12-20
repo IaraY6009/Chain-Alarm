@@ -15,6 +15,7 @@ object Notifications {
     const val CH_MISSED = "missed"
     const val ID_RING = 1
     const val ID_MISSED = 2
+    const val ID_RECOVERED = 3
     private val fmt = DateTimeFormatter.ofPattern("M/d HH:mm:ss")
 
     fun ensureChannels(ctx: Context) {
@@ -52,9 +53,23 @@ object Notifications {
             .setAutoCancel(false)
             .setContentIntent(full)
             .setFullScreenIntent(full, true)
-            .addAction(0, "완료", RingService.actionIntent(ctx, RingService.ACT_DONE, 0))
-            .addAction(0, "${snooze}분 미루기", RingService.actionIntent(ctx, RingService.ACT_SNOOZE, snooze))
+            .addAction(0, "완료", RingService.actionIntent(ctx, RingService.ACT_DONE, ring, 0))
+            .addAction(0, "${snooze}분 미루기", RingService.actionIntent(ctx, RingService.ACT_SNOOZE, ring, snooze))
             .build()
+    }
+
+    fun recovered(ctx: Context, files: List<java.io.File>) {
+        ensureChannels(ctx)
+        val n = NotificationCompat.Builder(ctx, CH_MISSED)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("저장 파일이 손상되어 새로 시작했습니다")
+            .setContentText("백업: " + files.joinToString { it.name })
+            .setStyle(NotificationCompat.BigTextStyle().bigText("손상된 파일은 백업해 두었습니다:\n" + files.joinToString("\n") { it.absolutePath }))
+            .build()
+        try {
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_RECOVERED, n)
+        } catch (_: SecurityException) {
+        }
     }
 
     fun missed(ctx: Context, rings: List<Ring>) {

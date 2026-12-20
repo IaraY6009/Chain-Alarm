@@ -24,7 +24,7 @@ object AlarmScheduler {
             am.cancel(pi)
             return
         }
-        val ms = (epoch(next) * 1000).toLong()
+        val ms = Math.round(epoch(next) * 1000)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi)
         } else {
@@ -38,9 +38,17 @@ object AlarmScheduler {
     /** 지난 알람을 처리(울림/놓친 알람 알림)하고 다음 알람을 예약한다. */
     fun process(ctx: Context) {
         val c = Repo.use(ctx) { _, e -> e.collect() }
-        c.ring.forEach { RingService.ring(ctx, it) }
-        if (c.missed.isNotEmpty()) Notifications.missed(ctx, c.missed)
+        // 울림 처리에 실패해도 체인이 끊기지 않도록 다음 알람을 먼저 예약한다
         reschedule(ctx)
+        var missed = c.missed
+        if (c.ring.isNotEmpty()) {
+            try {
+                RingService.refresh(ctx)
+            } catch (e: Exception) {
+                missed = missed + c.ring
+            }
+        }
+        if (missed.isNotEmpty()) Notifications.missed(ctx, missed)
         Repo.changed()
     }
 }

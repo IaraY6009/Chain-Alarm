@@ -86,6 +86,8 @@ class EngineTest {
         addDaily()
         eng.collect()
         assertEquals(1, at(60).ring.size)
+        assertEquals(1, at(60).ring.size) // 같은 알람이 중복으로 쌓이지 않는다
+        eng.complete(at(60).ring.single())
         assertEquals(0, at(60).ring.size)
     }
 
@@ -93,7 +95,9 @@ class EngineTest {
         addDynamic()
         eng.setEnabled("dyn", true)
         eng.collect()
-        assertEquals(listOf(0), at(61).ring.map { it.index })
+        val first = at(61).ring
+        assertEquals(listOf(0), first.map { it.index })
+        eng.complete(first.single())
         assertEquals(listOf(1), at(121).ring.map { it.index })
         assertFalse(store.get("dyn")!!.enabled)
         assertFalse(store.state.bases.containsKey("dyn"))
@@ -105,8 +109,12 @@ class EngineTest {
         eng.collect()
         val r = at(60).ring.single()
         eng.snooze(r, 5)
-        assertEquals(listOf(1), at(120).ring.map { it.index })
-        assertEquals(listOf(0), at(360).ring.map { it.index })
+        val second = at(120).ring
+        assertEquals(listOf(1), second.map { it.index })
+        eng.complete(second.single())
+        val again = at(360).ring
+        assertEquals(listOf(0), again.map { it.index })
+        eng.complete(again.single())
         assertTrue(at(420).ring.isEmpty())
     }
 
@@ -164,6 +172,52 @@ class EngineTest {
         eng.snooze(at(60).ring.single(), 5)
         eng.setEnabled("dyn", false)
         assertTrue(store.state.snoozes.isEmpty())
+    }
+
+    @Test fun collectAddsToPersistedPending() {
+        addDynamic()
+        eng.setEnabled("dyn", true)
+        eng.collect()
+        val c = at(61)
+        assertEquals(listOf(0), c.ring.map { it.index })
+        // 프로세스가 죽어도 대기 중 알람이 남아 있어야 한다
+        val reloaded = Store(store.dir).apply { load() }
+        assertEquals(listOf(0), reloaded.state.pending.map { it.index })
+        // 응답하지 않은 알람은 다음 collect에도 계속 대기 목록에 있다
+        assertEquals(listOf(0, 1), at(121).ring.map { it.index })
+    }
+
+    @Test fun completeRemovesOnlyThatRing() {
+        addDynamic()
+        eng.setEnabled("dyn", true)
+        eng.collect()
+        at(61)
+        val both = at(121).ring
+        eng.complete(both[1])
+        assertEquals(listOf(0), store.state.pending.map { it.index })
+        eng.complete(both[1]) // 이미 처리된 알람을 다시 완료해도 다른 알람은 그대로
+        assertEquals(listOf(0), store.state.pending.map { it.index })
+        assertEquals(1, store.state.log.count { it.action == "done" })
+    }
+
+    @Test fun snoozeRemovesFromPending() {
+        addDaily()
+        eng.collect()
+        val r = at(60).ring.single()
+        eng.snooze(r, 5)
+        assertTrue(store.state.pending.isEmpty())
+        assertEquals(listOf(0), at(360).ring.map { it.index })
+    }
+
+    @Test fun stalePendingBecomesMissed() {
+        addDaily()
+        eng.collect()
+        at(60)
+        now = start.plusHours(13)
+        val c = eng.collect()
+        assertTrue(c.ring.isEmpty())
+        assertEquals(1, c.missed.size)
+        assertTrue(store.state.pending.isEmpty())
     }
 
     @Test fun oneShotStaticArmsAndFinishes() {

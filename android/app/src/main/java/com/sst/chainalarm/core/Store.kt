@@ -16,11 +16,15 @@ const val LOG_MAX = 200
 data class Snooze(val templateId: String, val index: Int, val due: Double)
 data class LogEntry(val templateId: String, val index: Int, val at: Double, val action: String)
 
+/** 울렸지만 아직 응답(완료/미루기)하지 않은 알람. 프로세스가 죽어도 남도록 저장한다. */
+data class PendingRing(val templateId: String, val index: Int, val time: Double)
+
 class State(
     val bases: MutableMap<String, Double> = mutableMapOf(),
     val snoozes: MutableList<Snooze> = mutableListOf(),
     var lastSeen: Double? = null,
     val log: MutableList<LogEntry> = mutableListOf(),
+    val pending: MutableList<PendingRing> = mutableListOf(),
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("bases", JSONObject().also { o -> bases.forEach { (k, v) -> o.put(k, v) } })
@@ -31,6 +35,9 @@ class State(
         .put("log", JSONArray(log.map {
             JSONObject().put("template_id", it.templateId).put("index", it.index)
                 .put("at", it.at).put("action", it.action)
+        }))
+        .put("pending", JSONArray(pending.map {
+            JSONObject().put("template_id", it.templateId).put("index", it.index).put("time", it.time)
         }))
 
     companion object {
@@ -52,6 +59,14 @@ class State(
                 }
             } ?: require(!o.has("snoozes")) { "snoozes 형식 오류" }
             if (o.has("last_seen") && !o.isNull("last_seen")) st.lastSeen = num(o.get("last_seen"))
+            o.optJSONArray("pending")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val p = a.get(i) as? JSONObject ?: throw IllegalArgumentException("pending 형식 오류")
+                    val tid = p.get("template_id") as? String ?: throw IllegalArgumentException("pending 형식 오류")
+                    val idx = p.get("index") as? Int ?: throw IllegalArgumentException("pending 형식 오류")
+                    st.pending.add(PendingRing(tid, idx, num(p.get("time"))))
+                }
+            }
             o.optJSONArray("log")?.let { a ->
                 for (i in 0 until a.length()) {
                     val e = a.optJSONObject(i) ?: continue
@@ -141,6 +156,7 @@ class Store(val dir: File) {
         templates.removeAll { it.id == id }
         state.bases.remove(id)
         state.snoozes.removeAll { it.templateId == id }
+        state.pending.removeAll { it.templateId == id }
     }
 
     fun addLog(templateId: String, index: Int, action: String, at: Double) {

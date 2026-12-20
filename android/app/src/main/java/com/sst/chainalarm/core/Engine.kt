@@ -2,6 +2,7 @@ package com.sst.chainalarm.core
 
 import java.time.LocalDateTime
 
+/** ring: 응답을 기다리는 모든 알람(이전에 울리고 응답 없는 것 포함), missed: 놓친 알람. */
 data class Collected(val ring: List<Ring>, val missed: List<Ring>)
 
 /** 스케줄러 엔진(Android 의존성 없음). 호출하는 쪽(Repo)이 동기화한다. */
@@ -10,6 +11,8 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
         /** 이보다 오래 지난 알람은 울리지 않고 "놓친 알람"으로 처리. */
         const val MISSED_AFTER_SEC = 120L
         const val LOOKAHEAD_DAYS = 8L
+        /** 이보다 오래 응답이 없는 대기 알람은 "놓친 알람"으로 옮긴다(예: 울리는 중 전원이 꺼진 경우). */
+        const val PENDING_MAX_AGE_SEC = 12 * 3600L
     }
 
     private fun base(id: String): LocalDateTime? = store.state.bases[id]?.let { fromEpoch(it) }
@@ -43,11 +46,25 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
         rings.sortWith(compareBy({ it.time }, { it.index }))
         val changed = finishEnded(now)
         store.state.lastSeen = nowSec
-        store.save(data = changed)
         val cutoff = now.minusSeconds(MISSED_AFTER_SEC)
-        val (missed, ring) = rings.partition { it.time.isBefore(cutoff) }
-        return Collected(ring, missed)
+        val (missed, fresh) = rings.partition { it.time.isBefore(cutoff) }
+        val pend = store.state.pending
+        fresh.forEach { r -> if (pend.none { it.matches(r) }) pend.add(PendingRing(r.templateId, r.index, epoch(r.time))) }
+        val staleCutoff = epoch(now) - PENDING_MAX_AGE_SEC
+        val stale = pend.filter { it.time < staleCutoff || store.get(it.templateId) == null }
+        pend.removeAll(stale)
+        store.save(data = changed)
+        return Collected(pending(), missed + stale.filter { store.get(it.templateId) != null }.map { it.toRing() })
     }
+
+    /** 응답을 기다리는 알람(울린 순서). */
+    fun pending(): List<Ring> = store.state.pending.sortedBy { it.time }.map { it.toRing() }
+
+    private fun PendingRing.matches(r: Ring) = templateId == r.templateId && index == r.index && Math.abs(time - epoch(r.time)) < 0.5
+    private fun PendingRing.toRing() = Ring(fromEpoch(time), templateId, index)
+
+    /** 대기 목록에서 해당 알람을 뺀다. 없으면 false(이미 처리됨). */
+    private fun take(ring: Ring): Boolean = store.state.pending.removeAll { it.matches(ring) }
 
     fun nextRingTime(): LocalDateTime? {
         val now = clock()
@@ -76,6 +93,7 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
 
     fun snooze(ring: Ring, minutes: Int) {
         require(minutes in 1..30) { "미루기 시간은 1~30분이어야 합니다." }
+        take(ring)
         val now = clock()
         store.state.snoozes.add(Snooze(ring.templateId, ring.index, epoch(now.plusMinutes(minutes.toLong()))))
         store.addLog(ring.templateId, ring.index, "snooze", epoch(now))
@@ -83,6 +101,7 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
     }
 
     fun complete(ring: Ring) {
+        if (!take(ring)) return
         store.addLog(ring.templateId, ring.index, "done", epoch(clock()))
         store.save(data = false)
     }

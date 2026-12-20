@@ -1,5 +1,6 @@
 package com.sst.chainalarm
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -15,6 +16,7 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.sst.chainalarm.core.Ring
@@ -22,11 +24,15 @@ import com.sst.chainalarm.core.epoch
 import com.sst.chainalarm.core.fromEpoch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Objects
 
-/** 알람을 큐로 받아 소리/진동/전체 화면 알림을 내고, 완료/미루기를 처리한다. */
+/**
+ * 응답을 기다리는 알람(저장된 대기 목록)을 하나씩 울린다: 소리/진동/전체 화면 알림.
+ * 대기 목록은 state.json에 있으므로 프로세스가 죽어도 다음 처리 때 다시 울린다.
+ */
 class RingService : Service() {
     companion object {
-        const val ACT_RING = "com.sst.chainalarm.RING"
+        const val ACT_REFRESH = "com.sst.chainalarm.REFRESH"
         const val ACT_DONE = "com.sst.chainalarm.DONE"
         const val ACT_SNOOZE = "com.sst.chainalarm.SNOOZE"
         private const val EX_TIME = "time"
@@ -40,27 +46,29 @@ class RingService : Service() {
         private val _pending = MutableStateFlow(0)
         val pending: StateFlow<Int> = _pending
 
-        fun ring(ctx: Context, r: Ring) {
-            val i = Intent(ctx, RingService::class.java).setAction(ACT_RING)
-                .putExtra(EX_TIME, epoch(r.time)).putExtra(EX_TID, r.templateId).putExtra(EX_INDEX, r.index)
-            ContextCompat.startForegroundService(ctx, i)
+        /** 대기 목록을 읽어 울리기 시작한다(알람 수신/앱 시작 시). */
+        fun refresh(ctx: Context) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, RingService::class.java).setAction(ACT_REFRESH))
         }
 
-        fun actionIntent(ctx: Context, action: String, minutes: Int): PendingIntent = PendingIntent.getService(
-            ctx, if (action == ACT_DONE) 20 else 21,
-            Intent(ctx, RingService::class.java).setAction(action).putExtra(EX_MIN, minutes),
+        private fun Intent.putRing(r: Ring) = putExtra(EX_TIME, epoch(r.time)).putExtra(EX_TID, r.templateId).putExtra(EX_INDEX, r.index)
+
+        /** 특정 알람에 대한 완료/미루기 요청(알림 버튼용). */
+        fun actionIntent(ctx: Context, action: String, ring: Ring, minutes: Int): PendingIntent = PendingIntent.getService(
+            ctx, Objects.hash(action, ring.templateId, ring.index, ring.time),
+            Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_MIN, minutes),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        fun respond(ctx: Context, action: String, minutes: Int = 0) {
-            ctx.startService(Intent(ctx, RingService::class.java).setAction(action).putExtra(EX_MIN, minutes))
+        fun respond(ctx: Context, action: String, ring: Ring, minutes: Int = 0) {
+            ctx.startService(Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_MIN, minutes))
         }
     }
 
-    private val queue = ArrayDeque<Ring>()
     private var player: MediaPlayer? = null
     private var playingFor: Ring? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,59 +78,75 @@ class RingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ChainAlarm:ring").apply { acquire(30 * 60_000L) }
     }
 
+    private fun ringFrom(i: Intent): Ring? {
+        val tid = i.getStringExtra(EX_TID) ?: return null
+        return Ring(fromEpoch(i.getDoubleExtra(EX_TIME, 0.0)), tid, i.getIntExtra(EX_INDEX, 0))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        val head = Repo.use(this) { _, e -> e.pending() }.firstOrNull()
+        // startForegroundService로 시작된 경우 반드시 즉시 포그라운드로 전환해야 한다
+        startFg(if (head != null) Notifications.ringing(this, head) else placeholder())
         when (intent?.action) {
-            ACT_RING -> {
-                val r = Ring(fromEpoch(intent.getDoubleExtra(EX_TIME, 0.0)), intent.getStringExtra(EX_TID) ?: "",
-                    intent.getIntExtra(EX_INDEX, 0))
-                if (queue.none { it == r }) queue.addLast(r)
-                show()
-            }
-            ACT_DONE -> {
-                queue.removeFirstOrNull()?.let { r -> Repo.use(this) { _, e -> e.complete(r) } }
-                next()
-            }
-            ACT_SNOOZE -> {
-                queue.removeFirstOrNull()?.let { r ->
-                    val m = intent.getIntExtra(EX_MIN, 0)
-                    Repo.use(this) { s, e ->
-                        val minutes = if (m in 1..30) m else (s.get(r.templateId)?.snoozeMin ?: 5)
-                        e.snooze(r, minutes)
-                    }
+            ACT_DONE -> intent.let(::ringFrom)?.let { r -> Repo.use(this) { _, e -> e.complete(r) } }
+            ACT_SNOOZE -> intent.let(::ringFrom)?.let { r ->
+                val m = intent.getIntExtra(EX_MIN, 0)
+                Repo.use(this) { s, e ->
+                    if (e.pending().contains(r)) e.snooze(r, if (m in 1..30) m else (s.get(r.templateId)?.snoozeMin ?: 5))
                 }
-                next()
             }
-            else -> if (queue.isEmpty()) stopAll() else show()
         }
+        if (intent?.action == ACT_DONE || intent?.action == ACT_SNOOZE) {
+            AlarmScheduler.reschedule(this)
+            Repo.changed()
+        }
+        show()
         return START_NOT_STICKY
     }
 
-    private fun show() {
-        val head = queue.firstOrNull() ?: return stopAll()
+    private fun placeholder(): Notification {
+        Notifications.ensureChannels(this)
+        return NotificationCompat.Builder(this, Notifications.CH_ALARM)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Chain Alarm").build()
+    }
+
+    private fun startFg(n: Notification) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                // 알람 앱(USE_EXACT_ALARM)용 유형: 부팅 직후 시작 제한을 받지 않는다
+                ServiceCompat.startForeground(this, Notifications.ID_RING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+                return
+            } catch (_: Exception) {
+            }
+        }
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        ServiceCompat.startForeground(this, Notifications.ID_RING, Notifications.ringing(this, head), type)
+        ServiceCompat.startForeground(this, Notifications.ID_RING, n, type)
+    }
+
+    private fun show() {
+        val all = Repo.use(this) { _, e -> e.pending() }
+        val head = all.firstOrNull() ?: return stopAll()
+        startFg(Notifications.ringing(this, head))
         if (playingFor != head) play(head)
         _current.value = head
-        _pending.value = queue.size
-        // 화면이 켜져 있는 등 전체 화면 알림이 바로 뜨지 않을 때를 대비해 직접 열기 시도
+        _pending.value = all.size
+        // 화면이 켜져 있을 때는 전체 화면 알림 대신 알림만 뜨므로 직접 열기도 시도(백그라운드면 시스템이 막음)
         try {
             startActivity(Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
         }
     }
 
-    private fun next() {
-        AlarmScheduler.reschedule(this)
-        Repo.changed()
-        if (queue.isEmpty()) stopAll() else show()
-    }
-
     private fun soundUri(r: Ring): Uri? {
-        val name = Repo.use(this) { s, _ -> s.get(r.templateId)?.alarms()?.getOrNull(r.index)?.sound }
-        val dir = Repo.use(this) { s, _ -> s.soundsDir }
+        val (name, dir) = Repo.use(this) { s, _ -> s.get(r.templateId)?.alarms()?.getOrNull(r.index)?.sound to s.soundsDir }
         Sounds.resolve(dir, name)?.let { return Uri.fromFile(it) }
-        return RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        return try {
+            RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        } catch (_: Exception) {
+            null // 잠금 해제 전(Direct Boot)에는 시스템 알람음을 못 읽을 수 있다 -> 기본 비프음
+        }
     }
 
     private fun play(r: Ring) {
@@ -171,7 +195,7 @@ class RingService : Service() {
         _current.value = null
         _pending.value = 0
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(lastStartId) // 그 사이 새 시작 요청이 왔다면 멈추지 않는다
     }
 
     override fun onDestroy() {
