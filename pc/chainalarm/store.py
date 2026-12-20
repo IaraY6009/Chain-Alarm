@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from .model import Template, new_id
@@ -23,22 +24,38 @@ def _empty_state() -> dict:
 
 def _write_atomic(path: Path, data) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False, indent=2))
+        f.flush()
+        os.fsync(f.fileno())  # 전원이 꺼져도 반쯤 쓴 파일이 남지 않게
     os.replace(tmp, path)
 
 
-def _read(path: Path):
-    """파일을 읽는다. 없으면 None, 손상되었으면 .bak으로 옮기고 None."""
-    if not path.exists():
-        return None
+def _backup(path: Path) -> Path | None:
+    """손상된 파일을 시각이 붙은 .bak으로 옮긴다(이전 백업을 덮어쓰지 않음)."""
+    dst = path.with_name(f"{path.name}.{datetime.now():%Y%m%d-%H%M%S-%f}.bak")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        try:
-            os.replace(path, path.with_name(path.name + ".bak"))
-        except OSError:
-            pass
+        os.replace(path, dst)
+        return dst
+    except OSError:
         return None
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _valid_state(st) -> bool:
+    if not isinstance(st, dict):
+        return False
+    bases, snoozes, log = st.get("bases", {}), st.get("snoozes", []), st.get("log", [])
+    last = st.get("last_seen")
+    return (isinstance(bases, dict) and all(isinstance(k, str) and _num(v) for k, v in bases.items())
+            and isinstance(snoozes, list)
+            and all(isinstance(s, dict) and isinstance(s.get("template_id"), str)
+                    and isinstance(s.get("index"), int) and _num(s.get("due")) for s in snoozes)
+            and (last is None or _num(last))
+            and isinstance(log, list) and all(isinstance(x, dict) for x in log))
 
 
 def parse_templates(doc) -> list[Template]:
@@ -53,31 +70,43 @@ class Store:
         self.templates: list[Template] = []
         self.state: dict = _empty_state()
         self.lock = threading.RLock()
+        self.recovered: list[Path] = []  # 손상되어 백업한 파일 (UI가 알림)
 
     @property
     def sounds_dir(self) -> Path:
         return self.dir / "sounds"
 
+    def _load_file(self, name: str, parse):
+        """파일을 읽어 parse한다. 없으면 None. 읽기/검증에 실패하면 백업하고 None."""
+        path = self.dir / name
+        if not path.exists():
+            return None
+        try:
+            return parse(json.loads(path.read_text(encoding="utf-8")))
+        except (ValueError, OSError, TypeError, KeyError, AttributeError):
+            bak = _backup(path)
+            self.recovered.append(bak or path)
+            return None
+
     def load(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.sounds_dir.mkdir(exist_ok=True)
-        doc = _read(self.dir / "data.json")
-        try:
-            self.templates = parse_templates(doc) if doc is not None else []
-        except ValueError:
-            os.replace(self.dir / "data.json", self.dir / "data.json.bak")
-            self.templates = []
-        st = _read(self.dir / "state.json")
-        self.state = _empty_state()
-        if isinstance(st, dict):
-            for k in self.state:
-                if k in st and isinstance(st[k], type(self.state[k]) if self.state[k] is not None else (int, float)):
-                    self.state[k] = st[k]
+        self.recovered = []
+        self.templates = self._load_file("data.json", parse_templates) or []
 
-    def save(self) -> None:
+        def parse_state(st):
+            if not _valid_state(st):
+                raise ValueError("state 형식 오류")
+            return {**_empty_state(), **{k: st[k] for k in _empty_state() if k in st}}
+
+        self.state = self._load_file("state.json", parse_state) or _empty_state()
+
+    def save(self, data: bool = True) -> None:
+        """data=False면 실행 상태(state.json)만 저장한다."""
         with self.lock:
             self.dir.mkdir(parents=True, exist_ok=True)
-            _write_atomic(self.dir / "data.json", self._doc())
+            if data:
+                _write_atomic(self.dir / "data.json", self._doc())
             _write_atomic(self.dir / "state.json", self.state)
 
     def _doc(self) -> dict:

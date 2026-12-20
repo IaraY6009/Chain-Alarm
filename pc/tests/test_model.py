@@ -31,6 +31,8 @@ class ModelTest(unittest.TestCase):
             lambda d: d.update(type="dynamic_chain", anchor=None, steps=[]),
             lambda d: d.update(anchor=None),
             lambda d: d["steps"][0].update(offset_sec=-1),
+            lambda d: d["steps"][0].update(offset_sec=7 * 86400 + 1),
+            lambda d: d["steps"][0].update(offset_sec=10 ** 12),
         ]
         for i, m in enumerate(mutations):
             d = Template.from_dict(good).to_dict()

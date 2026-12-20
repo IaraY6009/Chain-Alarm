@@ -40,37 +40,41 @@ class Engine:
         return [Ring(datetime.fromtimestamp(s["due"]), s["template_id"], s["index"])
                 for s in due if self.store.get(s["template_id"]) is not None]
 
-    def _finish_ended(self, now: datetime) -> None:
+    def _finish_ended(self, now: datetime) -> bool:
+        """끝난 1회성 체인을 끈다. 템플릿이 바뀌었으면 True."""
+        changed = False
         for t in self.store.templates:
             if t.enabled and uses_base(t):
                 base = self._base(t.id)
                 if base is None or chain_end(t, base) <= now:
                     t.enabled = False
                     self.store.state["bases"].pop(t.id, None)
+                    changed = True
+        return changed
 
-    def _collect(self, now: datetime) -> list[Ring]:
+    def _collect(self, now: datetime) -> tuple[list[Ring], bool]:
         last = self.store.state["last_seen"]
         start = datetime.fromtimestamp(last) if last is not None else now
         rings = self._rings(start, now) if start < now else []
         rings += self._take_due_snoozes(now)
         rings.sort(key=lambda r: (r.when, r.index))
-        self._finish_ended(now)
+        changed = self._finish_ended(now)
         self.store.state["last_seen"] = now.timestamp()
-        return rings
+        return rings, changed
 
     # ---- 공개 API ----
     def startup(self) -> list[Ring]:
         """꺼져 있던 동안 지나간 알람을 울리지 않고 반환한다."""
         with self.store.lock:
-            missed = self._collect(self.clock())
-            self.store.save()
+            missed, changed = self._collect(self.clock())
+            self.store.save(data=changed)
         return missed
 
     def tick(self) -> float:
         with self.store.lock:
             now = self.clock()
-            rings = self._collect(now)
-            self.store.save()
+            rings, changed = self._collect(now)
+            self.store.save(data=changed)
         for r in rings:
             self.on_ring(r)
         nxt = self.next_ring_time()
@@ -118,13 +122,13 @@ class Engine:
             self.store.state["snoozes"].append(
                 {"template_id": ring.template_id, "index": ring.index, "due": due.timestamp()})
             self.store.add_log(ring.template_id, ring.index, "snooze", now.timestamp())
-            self.store.save()
+            self.store.save(data=False)
         self.wake()
 
     def complete(self, ring: Ring) -> None:
         with self.store.lock:
             self.store.add_log(ring.template_id, ring.index, "done", self.clock().timestamp())
-            self.store.save()
+            self.store.save(data=False)
 
     def wake(self) -> None:
         self._wake.set()

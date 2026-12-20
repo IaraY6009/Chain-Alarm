@@ -12,7 +12,8 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(parse_duration("2:30"), 150)
         self.assertEqual(parse_duration("1시간 5분 3초"), 3903)
         self.assertEqual(parse_duration("10"), 600)  # 단위 없으면 분
-        for bad in ("0m", "", "abc", "-5m"):
+        self.assertEqual(parse_duration("168h"), 7 * 86400)
+        for bad in ("0m", "", "abc", "-5m", "169h", "99999999h"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_duration(bad)
 

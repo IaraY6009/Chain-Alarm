@@ -45,7 +45,10 @@ class UpdaterTest(unittest.TestCase):
                 apply(Release("2.0.0", URL), exe, fetch=lambda url: b"new")
             self.assertEqual(exe.read_bytes(), b"new")
             self.assertEqual((Path(d) / "ChainAlarm.exe.old").read_bytes(), b"old")
-            popen.assert_called_once_with([str(exe)])
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.args[0], [str(exe)])
+            # 새 exe가 옛 프로세스의 압축 해제 폴더를 재사용하지 않도록 PyInstaller 환경을 초기화
+            self.assertEqual(popen.call_args.kwargs["env"].get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
             cleanup_old(exe)
             self.assertFalse((Path(d) / "ChainAlarm.exe.old").exists())
 

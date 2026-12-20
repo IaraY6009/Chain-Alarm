@@ -63,7 +63,9 @@ def apply(rel: Release, exe: Path, fetch: Callable[[str], bytes] = _http_get) ->
     except OSError:
         os.replace(old, exe)
         raise
-    subprocess.Popen([str(exe)])
+    # PyInstaller onefile: 새 exe가 옛 프로세스의 압축 해제 폴더(_MEI)를 재사용하지 않도록 한다.
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    subprocess.Popen([str(exe)], env=env)
 
 
 def cleanup_old(exe: Path) -> None:

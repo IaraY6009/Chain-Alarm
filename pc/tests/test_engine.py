@@ -95,6 +95,20 @@ class EngineTest(unittest.TestCase):
         self.now = D(2026, 12, 21, 9, 59, 30)
         self.assertAlmostEqual(self.eng.tick(), 30, delta=0.01)
 
+    def test_idle_tick_does_not_rewrite_data(self):
+        self.daily(h=18)
+        self.store.save()
+        (Path(self._tmp.name) / "data.json").unlink()
+        self.at(minutes=1)
+        self.assertFalse((Path(self._tmp.name) / "data.json").exists())
+
+    def test_autodisable_tick_saves_data(self):
+        self.dynamic()
+        self.eng.set_enabled("dyn", True)
+        (Path(self._tmp.name) / "data.json").unlink()
+        self.at(seconds=121)
+        self.assertTrue((Path(self._tmp.name) / "data.json").exists())
+
     def test_disable_clears_snoozes(self):
         self.dynamic()
         self.eng.set_enabled("dyn", True)

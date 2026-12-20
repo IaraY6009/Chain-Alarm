@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__, updater
 from .engine import Engine
-from .model import TYPE_NAMES, Anchor, Step, Template, new_id
+from .model import MAX_OFFSET_SEC, TYPE_NAMES, Anchor, Step, Template, new_id
 from .schedule import Ring, uses_base
 from .sound import Player, add_sound, ensure_default, list_sounds, resolve
 from .store import Store, default_dir
@@ -42,6 +42,8 @@ def parse_duration(s: str) -> int:
         total = sum(int(n) * units[u] for n, u in tokens)
     if total <= 0:
         raise ValueError("1초 이상이어야 합니다.")
+    if total > MAX_OFFSET_SEC:
+        raise ValueError("간격은 최대 7일(168시간)입니다.")
     return total
 
 
@@ -453,6 +455,8 @@ class App:
         ensure_default(self.store.sounds_dir)
         if updater.is_frozen():
             updater.cleanup_old(Path(sys.executable))
+        for p in self.store.recovered:
+            print(f"\n  ! 저장 파일이 손상되어 백업하고 새로 시작했습니다: {p}")
         missed = self.engine.startup()
         if missed:
             print(f"\n  꺼져 있던 동안 놓친 알람 {len(missed)}개:")

@@ -43,7 +43,42 @@ class StoreTest(unittest.TestCase):
         s = Store(self.dir)
         s.load()
         self.assertEqual(s.templates, [])
-        self.assertTrue((self.dir / "data.json.bak").exists())
+        self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 1)
+        self.assertEqual(len(s.recovered), 1)  # UI가 사용자에게 알릴 수 있도록 기록
+
+    def test_second_corruption_keeps_first_backup(self):
+        for content in ("{", "["):
+            (self.dir / "data.json").write_text(content, encoding="utf-8")
+            Store(self.dir).load()
+            import time; time.sleep(0.01)
+        self.assertEqual(len(list(self.dir.glob("data.json.*.bak"))), 2)
+
+    def test_state_with_wrong_inner_types_is_reset(self):
+        bad = {"bases": {"x": "abc"}, "snoozes": [1], "last_seen": None, "log": []}
+        (self.dir / "state.json").write_text(json.dumps(bad), encoding="utf-8")
+        s = Store(self.dir)
+        s.load()
+        self.assertEqual(s.state, {"bases": {}, "snoozes": [], "last_seen": None, "log": []})
+        self.assertEqual(len(list(self.dir.glob("state.json.*.bak"))), 1)
+
+    def test_valid_state_is_kept(self):
+        good = {"bases": {"x": 1.5}, "snoozes": [{"template_id": "x", "index": 0, "due": 2.0}],
+                "last_seen": 3.0, "log": []}
+        (self.dir / "state.json").write_text(json.dumps(good), encoding="utf-8")
+        s = Store(self.dir)
+        s.load()
+        self.assertEqual(s.state, good)
+        self.assertEqual(s.recovered, [])
+
+    def test_save_state_only_does_not_touch_data(self):
+        s = Store(self.dir)
+        s.load()
+        s.add(sample())
+        s.save()
+        (self.dir / "data.json").unlink()
+        s.save(data=False)
+        self.assertFalse((self.dir / "data.json").exists())
+        self.assertTrue((self.dir / "state.json").exists())
 
     def test_remove_clears_state(self):
         s = Store(self.dir)

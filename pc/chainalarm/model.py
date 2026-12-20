@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass, field
 
 TYPES = ("static", "static_chain", "dynamic_chain")
+MAX_OFFSET_SEC = 7 * 86400  # 체인 간격 상한 7일
 TYPE_NAMES = {"static": "일반 알람", "static_chain": "정적 체인", "dynamic_chain": "동적 체인"}
 
 
@@ -64,7 +65,7 @@ class Step:
     def from_dict(cls, d: dict) -> "Step":
         _req(isinstance(d, dict), "step 형식이 올바르지 않습니다.")
         off = d.get("offset_sec")
-        _req(_is_int(off) and off > 0, "체인 간격(offset_sec)은 1초 이상이어야 합니다.")
+        _req(_is_int(off) and 0 < off <= MAX_OFFSET_SEC, "체인 간격은 1초 이상 7일 이하여야 합니다.")
         sound = d.get("sound")
         _req(sound is None or isinstance(sound, str), "알람음 형식이 올바르지 않습니다.")
         return cls(label=str(d.get("label", "")), offset_sec=off, sound=sound,
