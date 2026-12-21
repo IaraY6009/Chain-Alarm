@@ -11,7 +11,6 @@ from chainalarm.gui.editor import EditorDialog
 from chainalarm.model import Anchor, Step, Template
 from chainalarm.schedule import Ring
 from chainalarm.store import Store
-from chainalarm.text import describe_start
 
 
 class FakePlayer:
@@ -105,24 +104,51 @@ class GuiAppTest(unittest.TestCase):
         self.assertIsNone(self.root.grab_current())
         dlg.destroy()
 
-    def test_main_list_shows_templates(self):
+    def test_main_rows_show_templates(self):
         self.app.controller.engine.set_enabled("s1", True)
         self.app.show()
-        tree = self.app.main.tree
-        rows = [tree.item(i, "values") for i in tree.get_children()]
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[0][2], "정적 체인")
-        self.assertEqual(rows[0][3], describe_start(self.static))
-        self.assertNotEqual(rows[0][4], "-")  # 켜진 템플릿은 다음 시각이 있다
-        self.assertEqual(rows[1][4], "-")
+        self.root.update()
+        rows = self.app.main.rows
+        self.assertEqual(list(rows), ["s1", "d1"])
+        self.assertEqual(rows["s1"].time_label.cget("text"), "7:30")
+        self.assertIn("정적 체인", rows["s1"].meta_label.cget("text"))
+        self.assertTrue(rows["s1"].switch.get())
+        self.assertNotEqual(rows["s1"].next_label.cget("text"), "")  # 켜진 템플릿은 다음 시각이 있다
+        self.assertEqual(rows["d1"].time_label.cget("text"), "켠 순간부터")
+        self.assertFalse(rows["d1"].switch.get())
 
-    def test_toggle_dynamic_starts_chain(self):
+    def test_switch_on_dynamic_starts_chain(self):
         self.app.show()
-        self.app.main.tree.selection_set("d1")
-        self.app.main.toggle_selected()
+        self.root.update()
+        self.app.main.rows["d1"].switch.set_and_notify(True)
         self.assertTrue(self.store.get("d1").enabled)
         self.assertIn("d1", self.store.state["bases"])
-        self.assertIn("시작", self.app.main.status_label.cget("text"))
+        self.assertIn("지금부터", self.app.main.status_text())
+
+    def test_header_shows_remaining(self):
+        self.app.show()
+        self.root.update()
+        self.assertEqual(self.app.main.header_text(), "켜진 알람이 없습니다")
+        self.app.main.rows["s1"].switch.set_and_notify(True)
+        self.root.update()
+        self.assertTrue(self.app.main.header_text().endswith("후에 알람"))
+
+    def test_delete_asks_and_removes(self):
+        self.app.show()
+        self.app.confirm = lambda *a: False
+        self.app.main.delete("s1")
+        self.assertIsNotNone(self.store.get("s1"))
+        self.app.confirm = lambda *a: True
+        self.app.main.delete("s1")
+        self.root.update()
+        self.assertIsNone(self.store.get("s1"))
+        self.assertEqual(list(self.app.main.rows), ["d1"])
+
+    def test_menu_has_items(self):
+        m = self.app.main.menu
+        labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) != "separator"]
+        for want in ("가져오기...", "내보내기...", "알람음 관리", "사용 설명 보기", "Windows 시작 시 실행", "정보", "종료"):
+            self.assertIn(want, labels)
 
     def test_close_hides_and_keeps_running(self):
         self.app.show()
@@ -135,7 +161,7 @@ class GuiAppTest(unittest.TestCase):
         self.app.controller.on_missed([Ring(datetime(2026, 12, 21, 7, 30), "s1", 0)])
         self.root.update()
         self.assertIn("놓친 알람 1개", self.app.main.banner_label.cget("text"))
-        self.assertNotEqual(self.app.main.banner.winfo_manager(), "")
+        self.assertTrue(self.app.main.page.is_visible(self.app.main.banner))
 
 
 if __name__ == "__main__":

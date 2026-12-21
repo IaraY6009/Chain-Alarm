@@ -40,6 +40,19 @@ def _install_wheel(root: tk.Misc) -> None:
         root._ca_wheel = True
 
 
+def apply_bg(w: tk.Misc, color: str) -> None:
+    """배경 위에 놓인 위젯(과 그 안의 프레임·단추)의 배경색을 맞춘다."""
+    if hasattr(w, "set_bg"):
+        w.set_bg(color)
+        return
+    try:
+        w.configure(bg=color)
+    except tk.TclError:
+        return
+    for c in w.winfo_children():
+        apply_bg(c, color)
+
+
 class TextBlock:
     def __init__(self, page: "Page", item: int):
         self.page, self.item = page, item
@@ -193,14 +206,7 @@ class Page(tk.Canvas):
 
     def _match_bg(self, w: tk.Misc, y: float) -> None:
         total = max(self._content_h, self.winfo_height(), 1)
-        color = theme.gradient_at(y / total, self.gradient)
-        if hasattr(w, "set_bg"):
-            w.set_bg(color)
-        else:
-            try:
-                w.configure(bg=color)
-            except tk.TclError:
-                pass
+        apply_bg(w, theme.gradient_at(y / total, self.gradient))
 
     def _round_rect(self, x0, y0, x1, y1, r, fill) -> None:
         r = min(r, int((x1 - x0) / 2), int((y1 - y0) / 2))

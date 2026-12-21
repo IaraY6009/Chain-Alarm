@@ -6,6 +6,8 @@ import struct
 import tkinter as tk
 import zlib
 
+from ..text import ampm  # noqa: F401 - 화면 코드에서 theme.ampm으로 쓴다
+
 FONT = "맑은 고딕"
 
 BG_TOP, BG_MID, BG_BOTTOM = "#DCEBFF", "#ECE6FB", "#F8E6EF"
@@ -34,12 +36,6 @@ DAY_LETTERS = "월화수목금토일"  # 내부 값으로 찾는다
 
 def font(size: int, bold: bool = False) -> tuple:
     return (FONT, size, "bold") if bold else (FONT, size)
-
-
-def ampm(hour: int, minute: int) -> tuple[str, str]:
-    """(오전/오후, '7:30'). 0시는 오전 12시, 12시는 오후 12시."""
-    h = hour % 12 or 12
-    return ("오전" if hour < 12 else "오후"), f"{h}:{minute:02d}"
 
 
 # ---------- 배율 ----------

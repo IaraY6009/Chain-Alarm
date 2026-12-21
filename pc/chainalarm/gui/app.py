@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 from tkinter import messagebox
 
-from .. import __version__, errlog, settings, updater, winsys
+from .. import __version__, errlog, settings, soundlib, updater, winsys
 from ..controller import AlarmController
 from ..instance import SingleInstance
 from ..store import Store, StoreReadError, default_dir
@@ -50,6 +50,11 @@ class GuiApp:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.bind(EVENT, lambda _e: self._handle())
         self.root.bind("<Map>", self._on_map)
+
+        # 확인/안내 창(테스트에서 바꿔 끼울 수 있게 속성으로 둔다)
+        self.confirm = lambda title, text: messagebox.askyesno(title, text, parent=self._dialog_parent())
+        self.info = lambda title, text: messagebox.showinfo(title, text, parent=self._dialog_parent())
+        self.error = lambda title, text: messagebox.showerror(title, text, parent=self._dialog_parent())
 
         self.controller = AlarmController(store, self.notify, player=player)
         self.main = MainWindow(self.root, self)
@@ -146,6 +151,21 @@ class GuiApp:
             self.settings["tray_hint_shown"] = True
             self._save_settings()
 
+    def _dialog_parent(self):
+        return self.root if self.main.visible() else None
+
+    def sounds_access(self):
+        return soundlib.ordered(self.store)
+
+    def open_sounds(self) -> None:
+        pass  # 알람음 화면은 다음 단계에서 연결
+
+    def open_tutorial(self) -> None:
+        pass  # 사용 설명은 다음 단계에서 연결
+
+    def request_autostart(self, on: bool) -> None:
+        self.set_autostart(on)
+
     def data_changed(self) -> None:
         self.main.refresh()
         if self.tray:
@@ -218,7 +238,7 @@ class GuiApp:
         if not messagebox.askyesno("업데이트", f"v{rel.version}으로 업데이트하고 다시 시작할까요?", parent=self.root):
             return
         self._updating = True
-        self.main.update_btn.state(["disabled"])
+        self.main.set_update_busy(True)
         self.main.set_status("내려받는 중... (내려받는 동안에도 알람은 울립니다)")
         threading.Thread(target=self._do_update, args=(rel,), daemon=True).start()
 
@@ -236,7 +256,7 @@ class GuiApp:
             # 새 버전이 이미 실행됐다. 엔진은 멈췄고 저장도 끝났으므로 저장 없이 바로 끝낸다
             self.shutdown(save=False)
             return
-        self.main.update_btn.state(["!disabled"])
+        self.main.set_update_busy(False)
         self.main.set_status("")
         messagebox.showerror("업데이트 실패", self._update_error, parent=self.root)
 

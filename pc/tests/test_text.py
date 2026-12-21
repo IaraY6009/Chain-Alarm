@@ -1,8 +1,29 @@
 import unittest
+from datetime import datetime, timedelta
 
 from chainalarm.model import Anchor, Step, Template
-from chainalarm.text import (describe_start, format_days, format_duration, format_snooze, parse_days, parse_duration,
-                             parse_int, parse_snooze)
+from chainalarm.text import (ampm, describe_start, format_days, format_duration, format_snooze, format_when, parse_days,
+                             parse_duration, parse_int, parse_snooze, remaining_text)
+
+
+class HeaderTextTest(unittest.TestCase):
+    def test_remaining_text(self):
+        n = datetime(2026, 12, 21, 4, 18)
+        self.assertEqual(remaining_text(n, datetime(2026, 12, 21, 7, 30)), "3시간 12분 후에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(seconds=40)), "1분 이내에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(minutes=12)), "12분 후에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(hours=3)), "3시간 후에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(days=1, hours=2, minutes=5)), "1일 2시간 후에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(days=2)), "2일 후에 알람")
+        self.assertEqual(remaining_text(n, n + timedelta(minutes=11, seconds=30)), "12분 후에 알람")
+        self.assertEqual(remaining_text(n, None), "켜진 알람이 없습니다")
+
+    def test_format_when(self):
+        self.assertEqual(format_when(datetime(2026, 12, 22, 7, 30)), "12월 22일 (화) 오전 7:30")
+        self.assertEqual(format_when(datetime(2026, 12, 21, 0, 5)), "12월 21일 (월) 오전 12:05")
+
+    def test_ampm(self):
+        self.assertEqual(ampm(13, 5), ("오후", "1:05"))
 
 
 class SnoozeTextTest(unittest.TestCase):
