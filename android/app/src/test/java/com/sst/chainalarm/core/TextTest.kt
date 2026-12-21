@@ -52,6 +52,12 @@ class TextTest {
         assertEquals("오전" to "7:30", ampm(7, 30))
     }
 
+    @Test fun formatWhenCases() {
+        assertEquals("12월 22일 (화) 오전 7:30", formatWhen(LocalDateTime.of(2026, 12, 22, 7, 30)))
+        assertEquals("12월 21일 (월) 오전 12:05", formatWhen(LocalDateTime.of(2026, 12, 21, 0, 5)))
+        assertEquals("12월 22일 (화)", formatDate(LocalDateTime.of(2026, 12, 22, 7, 30)))
+    }
+
     @Test fun remainingTextCases() {
         val n = LocalDateTime.of(2026, 12, 21, 4, 18)
         assertEquals("3시간 12분 후에 알람", remainingText(n, LocalDateTime.of(2026, 12, 21, 7, 30)))

@@ -75,6 +75,12 @@ fun parseSnooze(min: String, sec: String): Int {
 fun ampm(hour: Int, minute: Int): Pair<String, String> =
     (if (hour < 12) "오전" else "오후") to "${(hour % 12).let { if (it == 0) 12 else it }}:${"%02d".format(minute)}"
 
+/** '12월 22일 (화)'. */
+fun formatDate(t: java.time.LocalDateTime): String = "${t.monthValue}월 ${t.dayOfMonth}일 (${DAY_NAMES[t.dayOfWeek.value - 1]})"
+
+/** '12월 22일 (화) 오전 7:30'. */
+fun formatWhen(t: java.time.LocalDateTime): String = ampm(t.hour, t.minute).let { (a, hm) -> "${formatDate(t)} $a $hm" }
+
 /** 머리말 문구: '3시간 12분 후에 알람'. 분은 올림, 1일 이상이면 분은 뺀다. */
 fun remainingText(now: java.time.LocalDateTime, at: java.time.LocalDateTime?): String {
     if (at == null) return "켜진 알람이 없습니다"
