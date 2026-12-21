@@ -19,8 +19,8 @@ android {
         applicationId = "com.sst.chainalarm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10001
-        versionName = "1.0.1"
+        versionCode = 10200
+        versionName = "1.2.0"
     }
 
     signingConfigs {

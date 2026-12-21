@@ -121,22 +121,29 @@ sealed interface Screen {
     data object Home : Screen
     data class Edit(val template: Template?) : Screen
     data object Sounds : Screen
+    data object Tutorial : Screen
 }
 
 @Composable
 fun App() {
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    val ctx = LocalContext.current
+    // 처음 실행(또는 v1.2로 처음 업데이트)하면 사용 설명을 한 번 보여 준다
+    var screen by remember { mutableStateOf(if (tutorialShown(ctx)) Screen.Home else Screen.Tutorial) }
     val home = { screen = Screen.Home }
     when (val s = screen) {
         Screen.Home -> ListScreen(
             onEdit = { screen = Screen.Edit(it) }, onCreate = { screen = Screen.Edit(null) },
-            onSounds = { screen = Screen.Sounds }, onTutorial = {},
+            onSounds = { screen = Screen.Sounds }, onTutorial = { screen = Screen.Tutorial },
         )
         is Screen.Edit -> {
             BackHandler { home() }
             Editor(initial = s.template, onDone = home)
         }
         Screen.Sounds -> SoundScreen(SoundMode.Manage, onBack = home)
+        Screen.Tutorial -> Tutorial(onDone = {
+            markTutorialShown(ctx)
+            home()
+        })
     }
 }
 

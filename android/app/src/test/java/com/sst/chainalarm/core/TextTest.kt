@@ -70,6 +70,14 @@ class TextTest {
         assertEquals("켜진 알람이 없습니다", remainingText(n, null))
     }
 
+    @Test fun timelineStateCases() {
+        assertEquals(0.0 to 0, timelineState(0.0))
+        assertEquals(1, timelineState(0.6 * 3.0).second)
+        assertEquals(-1, timelineState(1.0).second)
+        assertEquals(0.0, timelineState(4.0).first, 1e-9)
+        assertEquals(1.0, timelineState(3.5).first, 1e-9)
+    }
+
     @Test fun versionCompare() {
         assertEquals(listOf(1, 2, 3), parseVersion("v1.2.3"))
         assertTrue(isNewer("v1.10.0", "1.9.0"))

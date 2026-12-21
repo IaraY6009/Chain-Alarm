@@ -95,3 +95,17 @@ fun remainingText(now: java.time.LocalDateTime, at: java.time.LocalDateTime?): S
     return parts.filter { it.isNotEmpty() }.joinToString(" ") + " 후에 알람"
 }
 fun formatDays(days: List<Int>): String = if (days.isEmpty()) "매일" else days.joinToString("") { DAY_NAMES[it] }
+
+/** 튜토리얼 시간 막대 애니메이션(PC와 같은 수식): 4초 주기, 3초 동안 점 이동. */
+const val TL_PERIOD = 4.0
+const val TL_MOVE = 3.0
+val TL_BELLS = listOf(0.0, 0.6, 0.9)
+const val TL_BELL_WINDOW = 0.12
+
+/** 애니메이션 시각 t(초) -> (점의 진행 비율 0~1, 흔들리는 종 번호 또는 -1). */
+fun timelineState(t: Double): Pair<Double, Int> {
+    val prog = minOf(1.0, (t % TL_PERIOD) / TL_MOVE)
+    var bell = -1
+    TL_BELLS.forEachIndexed { i, pos -> if (prog >= pos && prog < pos + TL_BELL_WINDOW) bell = i }
+    return prog to bell
+}
