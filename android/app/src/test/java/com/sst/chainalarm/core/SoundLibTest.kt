@@ -98,6 +98,38 @@ class SoundLibTest {
         assertFails("찾을 수 없") { SoundLib.rename(store, "zzz.wav", "x") }
     }
 
+    @Test fun stageCopiesOutsideTheListThenAddMovesIt() {
+        // 복사(느림)는 잠금 밖 stage에서, 잠금 안 add는 이름 바꾸기와 순서 쓰기만
+        val staged = SoundLib.stage(sounds, "zz".byteInputStream())
+        assertTrue(staged.exists())
+        assertEquals(listOf("a.wav", "b.mp3", "c.wav"), SoundLib.ordered(store))
+        val name = SoundLib.add(store, "new.wav", staged)
+        assertEquals("new.wav", name)
+        assertFalse(staged.exists())
+        assertEquals("zz", File(sounds, "new.wav").readText())
+        assertEquals("new.wav", SoundLib.ordered(store).last())
+    }
+
+    @Test fun stageFailureLeavesNothing() {
+        val bad = object : java.io.InputStream() {
+            override fun read(): Int = throw java.io.IOException("read failed")
+        }
+        try {
+            SoundLib.stage(sounds, bad); fail("expected IOException")
+        } catch (_: java.io.IOException) {
+        }
+        assertEquals(setOf("a.wav", "b.mp3", "c.wav"), sounds.list()!!.toSet())
+    }
+
+    @Test fun oldStagingLeftoversArePurged() {
+        val old = File(sounds, ".incoming-1.tmp").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 3_600_000) }
+        val fresh = File(sounds, ".incoming-2.tmp").apply { writeText("x") }
+        SoundLib.stage(sounds, "y".byteInputStream()).delete()
+        assertFalse(old.exists())
+        assertTrue(fresh.exists())  // 다른 추가가 복사 중일 수 있는 최근 것은 그대로
+        assertEquals(listOf("a.wav", "b.mp3", "c.wav"), SoundLib.ordered(store))
+    }
+
     @Test fun addGoesLast() {
         SoundLib.move(store, "c.wav", -2)
         val name = SoundLib.add(store, "0new.wav", "y".byteInputStream())
