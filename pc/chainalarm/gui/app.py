@@ -12,15 +12,18 @@ import traceback
 from pathlib import Path
 from tkinter import messagebox
 
-from .. import __version__, errlog, settings, soundlib, updater, winsys
+from .. import __version__, errlog, settings, updater, winsys
 from ..controller import AlarmController
 from ..instance import SingleInstance
+from ..sound import Preview
 from ..store import Store, StoreReadError, default_dir
 from ..text import format_time
 from ..tray import Tray, icon_path
 from .common import setup_style
 from .main_window import MainWindow
 from .ring_window import RingWindow
+from .sound_screen import SoundScreen
+from .sound_screen import display as sound_display
 
 EVENT = "<<ChainAlarm>>"
 
@@ -57,6 +60,7 @@ class GuiApp:
         self.error = lambda title, text: messagebox.showerror(title, text, parent=self._dialog_parent())
 
         self.controller = AlarmController(store, self.notify, player=player)
+        self.preview = Preview()
         self.main = MainWindow(self.root, self)
         self.ring = RingWindow(self.root, self.controller, self.data_changed)
         self.tray = Tray(lambda: self._request("show"), lambda: self._request("quit"),
@@ -154,11 +158,11 @@ class GuiApp:
     def _dialog_parent(self):
         return self.root if self.main.visible() else None
 
-    def sounds_access(self):
-        return _MenuSounds(self.store)
+    def sounds_access(self) -> "_ScreenSounds":
+        return _ScreenSounds(self)
 
     def open_sounds(self) -> None:
-        pass  # 알람음 화면은 다음 단계에서 연결
+        SoundScreen(self.root, self.store, self.preview, mode="manage", on_change=self.data_changed)
 
     def open_tutorial(self) -> None:
         pass  # 사용 설명은 다음 단계에서 연결
@@ -275,6 +279,7 @@ class GuiApp:
             return
         self._closed = True
         self.controller.stop()
+        self.preview.stop()
         if self.tray:
             self.tray.stop()
         if save:
@@ -297,23 +302,18 @@ class GuiApp:
             pass
 
 
-class _MenuSounds:
-    """편집 창의 알람음 고르기(임시: 팝업 메뉴). 알람음 화면이 생기면 그것으로 바꾼다."""
+class _ScreenSounds:
+    """편집 창이 쓰는 알람음 표시·고르기(알람음 화면을 고르기 모드로 연다)."""
 
-    def __init__(self, store: Store):
-        self.store = store
+    def __init__(self, app: GuiApp):
+        self.app = app
 
     def display(self, name: str | None) -> str:
-        return "기본 알람음" if name is None else name
+        return sound_display(name)
 
     def pick(self, parent: tk.Misc, selected: str | None, on_pick) -> None:
-        m = tk.Menu(parent, tearoff=False)
-        for n in [None, *soundlib.ordered(self.store)]:
-            m.add_radiobutton(label=self.display(n), command=lambda n=n: on_pick(n))
-        try:
-            m.tk_popup(*parent.winfo_pointerxy())
-        finally:
-            m.grab_release()
+        SoundScreen(parent, self.app.store, self.app.preview, mode="pick", selected=selected, on_pick=on_pick,
+                    on_change=self.app.data_changed)
 
 
 def _error_box(text: str) -> None:

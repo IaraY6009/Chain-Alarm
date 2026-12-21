@@ -45,6 +45,8 @@ def apply_bg(w: tk.Misc, color: str) -> None:
     if hasattr(w, "set_bg"):
         w.set_bg(color)
         return
+    if isinstance(w, tk.Entry):
+        return  # 입력 칸은 자기 바탕색을 유지
     try:
         w.configure(bg=color)
     except tk.TclError:
@@ -67,6 +69,11 @@ class TextBlock:
 
     def config(self, **kw) -> None:
         self.page.itemconfigure(self.item, **kw)
+        if "text" in kw:
+            self.page.request_layout()
+
+    def cget(self, key: str) -> str:
+        return self.page.itemcget(self.item, key)
 
 
 class _Block:

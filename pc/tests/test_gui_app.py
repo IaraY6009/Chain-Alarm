@@ -150,6 +150,60 @@ class GuiAppTest(unittest.TestCase):
         for want in ("가져오기...", "내보내기...", "알람음 관리", "사용 설명 보기", "Windows 시작 시 실행", "정보", "종료"):
             self.assertIn(want, labels)
 
+    def test_ring_shows_ampm_time(self):
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 8, 0), "s1", 0))
+        self.root.update()
+        self.assertEqual(self.app.ring.time_label.cget("text"), "오전 8:00")
+        self.assertEqual((self.app.ring.min_var.get(), self.app.ring.sec_var.get()), ("5", "0"))
+
+    def test_ring_snooze_min_sec(self):
+        r = Ring(datetime(2026, 12, 21, 7, 30), "s1", 0)
+        self.app.controller.on_ring(r)
+        self.root.update()
+        self.app.ring.min_var.set("1")
+        self.app.ring.sec_var.set("30")
+        got = []
+        self.app.controller.engine.snooze = lambda ring, sec: got.append((ring, sec))
+        self.app.ring.snooze_btn.invoke()
+        self.assertEqual(got, [(r, 90)])
+        self.assertIsNone(self.app.controller.current())
+
+    def test_ring_snooze_bad_input_keeps_ringing(self):
+        r = Ring(datetime(2026, 12, 21, 7, 30), "s1", 0)
+        self.app.controller.on_ring(r)
+        self.root.update()
+        self.app.ring.min_var.set("0")
+        self.app.ring.sec_var.set("10")
+        self.app.ring.snooze_btn.invoke()
+        self.assertIn("1분~30분", self.app.ring.error_label.cget("text"))
+        self.assertEqual(self.app.controller.current(), r)
+
+    def test_ring_plus_minus(self):
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
+        self.root.update()
+        self.app.ring.plus_btn.invoke()
+        self.assertEqual((self.app.ring.min_var.get(), self.app.ring.sec_var.get()), ("6", "0"))
+        self.app.ring.min_var.set("30")
+        self.app.ring.plus_btn.invoke()
+        self.assertEqual(self.app.ring.min_var.get(), "30")
+        self.app.ring.min_var.set("1")
+        self.app.ring.sec_var.set("20")
+        self.app.ring.minus_btn.invoke()
+        self.assertEqual((self.app.ring.min_var.get(), self.app.ring.sec_var.get()), ("1", "0"))
+
+    def test_sounds_access_display(self):
+        acc = self.app.sounds_access()
+        self.assertEqual(acc.display(None), "기본 알람음")
+        self.assertEqual(acc.display("a.wav"), "a.wav")
+
+    def test_dialogs_over_visible_main_are_shown(self):
+        self.app.show()
+        self.root.update()
+        dlg = EditorDialog(self.root, draft_from(None), self.app.sounds_access(), True, lambda d, e: None)
+        self.root.update()
+        self.assertEqual(dlg.state(), "normal")  # 보이지 않는 채 입력만 잡으면 앱이 멈춘 것처럼 된다
+        dlg.destroy()
+
     def test_close_hides_and_keeps_running(self):
         self.app.show()
         self.app.on_close()
