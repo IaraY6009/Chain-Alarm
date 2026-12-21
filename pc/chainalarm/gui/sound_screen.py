@@ -72,15 +72,15 @@ class SoundScreen(widgets.DialogBase):
             if i:
                 widgets.divider(self.card)
             row = tk.Frame(self.card, bg=theme.CARD)
-            row.pack(fill="x", pady=4)
+            row.pack(fill="x", pady=theme.d(4))
             if self.mode == "pick" and not self.edit_mode:
                 r = widgets.Radio(row, n == self.selected, lambda _v, n=n: self._select(n))
-                r.pack(side="left", padx=(0, 8))
+                r.pack(side="left", padx=(theme.d(0), theme.d(8)))
             lab = widgets.label(row, display(n), 11, n is None)
             lab.pack(side="left")
             if self.edit_mode and n is not None:
                 widgets.PillButton(row, "삭제", lambda n=n: self.do_delete_ask(n), kind="danger").pack(side="right")
-                widgets.PillButton(row, "이름", lambda n=n: self.rename(n), kind="plain").pack(side="right", padx=4)
+                widgets.PillButton(row, "이름", lambda n=n: self.rename(n), kind="plain").pack(side="right", padx=theme.d(4))
                 widgets.IconButton(row, "▼", lambda n=n: self.move(n, 1), size=30, font_size=10,
                                    fg=theme.SUB).pack(side="right")
                 widgets.IconButton(row, "▲", lambda n=n: self.move(n, -1), size=30, font_size=10,
@@ -95,7 +95,7 @@ class SoundScreen(widgets.DialogBase):
                         w.bind("<Button-1>", lambda _e, n=n: self._select(n))
         if len(names) == 1:
             widgets.label(self.card, "추가한 알람음이 없습니다. 오른쪽 위 + 를 눌러 추가하세요.", 10,
-                          fg=theme.SUB).pack(pady=10)
+                          fg=theme.SUB).pack(pady=theme.d(10))
         self._sync_play()
 
     def _select(self, name: str | None) -> None:

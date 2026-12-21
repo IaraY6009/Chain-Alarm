@@ -235,7 +235,7 @@ class Page(tk.Canvas):
 
     def _draw_bg(self, W: int, total: int) -> None:
         self.delete("bg")
-        step = max(2, px(self, 2))
+        step = max(2, px(self, 2), -(-total // 400))  # 띠는 많아야 400개(긴 목록에서도 가볍게)
         for y in range(0, total, step):
             c = theme.gradient_at(y / total, self.gradient)
             self.create_rectangle(0, y, W, y + step, fill=c, outline="", tags=("bg",))
@@ -327,9 +327,10 @@ class PillButton(tk.Canvas):
                  big: bool = False, bg: str = CARD, width: int | None = None):
         self.big = big
         h = px(parent, 52 if big else 38)
-        super().__init__(parent, height=h, bd=0, highlightthickness=0, bg=bg, cursor="hand2")
+        super().__init__(parent, height=h, bd=0, highlightthickness=0, bg=bg, cursor="hand2", takefocus=1)
         self.text, self.command, self.kind, self.enabled = text, command, kind, True
         self._hover = False
+        self._focus = False
         self._pressed = False  # 이 단추 위에서 누른 경우에만 뗄 때 실행(다른 곳에서 누르고 여기서 떼면 무시)
         self._hold_until = 0.0
         f = theme.font(15 if big else 11, bold=True)
@@ -343,11 +344,25 @@ class PillButton(tk.Canvas):
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<ButtonRelease-1>", self._release)
+        # 키보드: Tab으로 옮겨 와서 Space/Enter로 누른다(알람 창도 마우스 없이 다룰 수 있게)
+        self.bind("<KeyPress-space>", self._key)
+        self.bind("<KeyPress-Return>", self._key)
+        self.bind("<FocusIn>", lambda _e: self._set_focus(True))
+        self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self._draw()
 
     def _set_hover(self, v: bool) -> None:
         self._hover = v
         self._draw()
+
+    def _set_focus(self, v: bool) -> None:
+        self._focus = v
+        self._draw()
+
+    def _key(self, _e) -> str:
+        if time.monotonic() >= self._hold_until:
+            self.invoke()
+        return "break"  # 창의 Enter(확인) 바인딩까지 가지 않게
 
     def hold_clicks(self, sec: float) -> None:
         """지금부터 sec초 동안 마우스 클릭을 무시한다(창이 포인터 아래 갑자기 뜰 때 잘못 눌림 방지)."""
@@ -372,9 +387,17 @@ class PillButton(tk.Canvas):
         elif self._hover:
             fill = theme.mix(self.cget("bg"), "#000000", 0.06) if fill is None else theme.mix(fill, "#000000", 0.08)
         if fill is not None and w > 2:
-            self._pill = theme.pill(self, w, h, fill)
-            self.create_image(0, 0, image=self._pill, anchor="nw")
+            # 너비를 4px 단위로 맞춰 그림을 나눠 쓴다(창 크기를 끌어 바꿀 때 그림을 덜 새로 만들게)
+            step = max(1, px(self, 4))
+            iw = w - w % step if w > step else w
+            self._pill = theme.pill(self, iw, h, fill)
+            self.create_image((w - iw) // 2, 0, image=self._pill, anchor="nw")
         self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self._font)
+        if self._focus and self.enabled:  # 키보드 초점 표시: 글자 아래 밑줄
+            import tkinter.font as tkfont
+            tw = tkfont.Font(root=self._root(), font=self._font).measure(self.text)
+            y = h / 2 + px(self, 11 if self.big else 9)
+            self.create_line(w / 2 - tw / 2, y, w / 2 + tw / 2, y, fill=fg, width=max(1, px(self, 2)))
 
     def invoke(self) -> None:
         if self.enabled and self.command:
@@ -486,7 +509,7 @@ class Segmented(tk.Frame):
         self.buttons: dict[str, PillButton] = {}
         for value, label in options:
             b = PillButton(self, label, lambda v=value: var.set(v), kind="plain", bg=bg)
-            b.pack(side="left", expand=True, fill="x", padx=2)
+            b.pack(side="left", expand=True, fill="x", padx=theme.d(2))
             self.buttons[value] = b
         var.trace_add("write", lambda *_: self._sync())
         self._sync()
@@ -522,7 +545,7 @@ def entry(parent, var: tk.StringVar, width: int = 20, size: int = 11, justify: s
 def nav_row(parent, title: str, command: Callable[[], None]) -> tk.Label:
     """'알람음      기본 알람음 ›' 처럼 눌러서 들어가는 설정 줄. 값 표시 Label을 돌려준다."""
     row = tk.Frame(parent, bg=CARD, cursor="hand2")
-    row.pack(fill="x", pady=8)
+    row.pack(fill="x", pady=theme.d(8))
     t = label(row, title, 11)
     t.pack(side="left")
     v = label(row, "", 10, fg=ACCENT, cursor="hand2")
@@ -534,7 +557,7 @@ def nav_row(parent, title: str, command: Callable[[], None]) -> tk.Label:
 
 def switch_row(parent, title: str, value: bool, command: Callable[[bool], None] | None = None) -> "Switch":
     row = tk.Frame(parent, bg=CARD)
-    row.pack(fill="x", pady=6)
+    row.pack(fill="x", pady=theme.d(6))
     label(row, title, 11).pack(side="left")
     s = Switch(row, value, command)
     s.pack(side="right")
@@ -543,12 +566,12 @@ def switch_row(parent, title: str, value: bool, command: Callable[[bool], None] 
 
 def field_row(parent, title: str, var: tk.StringVar, hint: str = "") -> tk.Entry:
     row = tk.Frame(parent, bg=CARD)
-    row.pack(fill="x", pady=6)
+    row.pack(fill="x", pady=theme.d(6))
     label(row, title, 11).pack(anchor="w")
     e = entry(row, var)
-    e.pack(fill="x", pady=(4, 0))
+    e.pack(fill="x", pady=(theme.d(4), theme.d(0)))
     if hint:
-        label(row, hint, 9, fg=theme.SUB).pack(anchor="w", pady=(2, 0))
+        label(row, hint, 9, fg=theme.SUB).pack(anchor="w", pady=(theme.d(2), theme.d(0)))
     return e
 
 

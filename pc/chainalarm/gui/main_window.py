@@ -39,23 +39,23 @@ class Row(tk.Frame):
         self.title_label = widgets.label(top, "", 10, True)
         self.title_label.pack(side="left")
         self.meta_label = widgets.label(top, "", 9, fg=theme.SUB)
-        self.meta_label.pack(side="left", padx=(6, 0))
+        self.meta_label.pack(side="left", padx=(theme.d(6), theme.d(0)))
         mid = tk.Frame(self, bg=theme.CARD)
         mid.grid(row=1, column=0, sticky="w")
         self.ampm_label = widgets.label(mid, "", 12)
         self.time_label = widgets.label(mid, "", 26, True)
-        self.ampm_label.pack(side="left", anchor="s", pady=(0, 6), padx=(0, 4))
+        self.ampm_label.pack(side="left", anchor="s", pady=(theme.d(0), theme.d(6)), padx=(theme.d(0), theme.d(4)))
         self.time_label.pack(side="left")
         self.days = tk.Frame(self, bg=theme.CARD)
         self.days.grid(row=2, column=0, sticky="w")
         self.day_labels = {d: widgets.label(self.days, theme.DAY_LETTERS[d], 9, True) for d in theme.DAY_ORDER}
         for d in theme.DAY_ORDER:
-            self.day_labels[d].pack(side="left", padx=(0, 6))
+            self.day_labels[d].pack(side="left", padx=(theme.d(0), theme.d(6)))
         self.detail_label = widgets.label(self, "", 9, fg=theme.SUB)
         self.next_label = widgets.label(self, "", 9, fg=theme.ACCENT)
         self.next_label.grid(row=4, column=0, sticky="w")
         self.switch = widgets.Switch(self, False, lambda on: win.toggle(tid, on))
-        self.switch.grid(row=0, column=1, rowspan=5, sticky="e", padx=(8, 0))
+        self.switch.grid(row=0, column=1, rowspan=5, sticky="e", padx=(theme.d(8), theme.d(0)))
         self.columnconfigure(0, weight=1)
         for w in (self, top, mid, self.days, self.title_label, self.meta_label, self.ampm_label, self.time_label,
                   self.detail_label, self.next_label, *self.day_labels.values()):
@@ -80,7 +80,7 @@ class Row(tk.Frame):
             ap, hm = theme.ampm(a.hour, a.minute)
             self.ampm_label.config(text=ap, fg=main)
             if not self.ampm_label.winfo_manager():
-                self.ampm_label.pack(side="left", anchor="s", pady=(0, 6), padx=(0, 4), before=self.time_label)
+                self.ampm_label.pack(side="left", anchor="s", pady=(theme.d(0), theme.d(6)), padx=(theme.d(0), theme.d(4)), before=self.time_label)
             self.time_label.config(text=hm, fg=main, font=theme.font(26, True))
             if a.repeat:
                 self.days.grid()
@@ -157,11 +157,11 @@ class MainWindow:
         m.add_command(label="알람음 관리", command=self.app.open_sounds)
         m.add_command(label="사용 설명 보기", command=self.app.open_tutorial)
         m.add_separator()
+        m.add_command(label=f"업데이트 확인 (현재 v{__version__})", command=self.app.check_update_manual)
         self.autostart_var = tk.BooleanVar(master=self.root, value=self.app.autostart_enabled())
         m.add_checkbutton(label="Windows 시작 시 실행", variable=self.autostart_var,
                           command=lambda: self.app.request_autostart(self.autostart_var.get()),
                           state="normal" if self.app.can_autostart() else "disabled")
-        m.add_command(label=f"업데이트 확인 (현재 v{__version__})", command=self.app.check_update_manual)
         m.add_command(label="정보", command=self.about)
         m.add_separator()
         m.add_command(label="종료", command=self.app.confirm_quit)
@@ -239,10 +239,10 @@ class MainWindow:
             if i:
                 widgets.divider(self.list_card)
             row = Row(self.list_card, self, tid)
-            row.pack(fill="x", pady=8)
+            row.pack(fill="x", pady=theme.d(8))
             self.rows[tid] = row
         if not ids:
-            self.empty_label.pack(pady=18)
+            self.empty_label.pack(pady=theme.d(18))
         self._ids = ids
 
     def add_missed(self, rings: list[Ring]) -> None:
@@ -268,8 +268,8 @@ class MainWindow:
             if i:
                 widgets.divider(card)
             name, label, _, _ = self.controller.label(r)
-            widgets.label(card, format_time(r.when), 9, fg=theme.SUB).pack(anchor="w", pady=(6, 0))
-            widgets.label(card, f"{name} · {label}", 10, True).pack(anchor="w", pady=(0, 6))
+            widgets.label(card, format_time(r.when), 9, fg=theme.SUB).pack(anchor="w", pady=(theme.d(6), theme.d(0)))
+            widgets.label(card, f"{name} · {label}", 10, True).pack(anchor="w", pady=(theme.d(0), theme.d(6)))
         pg.add_widget(widgets.PillButton(pg, "닫기", lambda: (w.destroy(), self.hide_banner()), kind="plain"),
                       align="center")
 

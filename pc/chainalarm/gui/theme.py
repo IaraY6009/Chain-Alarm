@@ -52,6 +52,11 @@ def px(widget: tk.Misc, n: float) -> int:
     return int(round(n * scale(widget)))
 
 
+def d(n: float) -> str:
+    """pack/grid 여백용 거리. 96 DPI 기준 n픽셀을 포인트로 적어, 화면 배율에 맞춰 Tk가 키운다(px와 같은 크기)."""
+    return f"{n * 0.75:g}p"
+
+
 def fit(widget: tk.Misc, w: float, h: float) -> tuple[int, int]:
     """배율을 곱한 창 크기를 화면(작업 표시줄·제목 표시줄 몫을 뺀 높이) 안으로 줄인다."""
     sw, sh = widget.winfo_screenwidth(), widget.winfo_screenheight()
@@ -142,11 +147,22 @@ def _cache(widget: tk.Misc) -> dict:
     return c
 
 
+PILL_CACHE_MAX = 64  # 너비마다 새로 생기는 알약 그림만 최근 것 몇 개로 제한(나머지 모양은 종류가 몇 개뿐)
+
+
 def _image(widget: tk.Misc, key: tuple, make) -> tk.PhotoImage:
+    """같은 모양은 한 번만 그린다. 알약 그림은 최근에 쓴 것부터 PILL_CACHE_MAX개만 남긴다
+    (캐시에서 빠져도 그 그림을 쓰는 단추가 직접 들고 있으므로 화면에서 사라지지 않는다)."""
     c = _cache(widget)
-    if key not in c:
-        c[key] = tk.PhotoImage(master=widget._root(), data=make())
-    return c[key]
+    img = c.pop(key, None)
+    if img is None:
+        img = tk.PhotoImage(master=widget._root(), data=make())
+    c[key] = img  # 맨 뒤 = 가장 최근
+    if key[0] == "pill":
+        pills = [k for k in c if k[0] == "pill"]
+        for k in pills[:-PILL_CACHE_MAX]:
+            del c[k]
+    return img
 
 
 # ---------- 도형 이미지 ----------

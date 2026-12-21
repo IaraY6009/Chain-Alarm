@@ -38,6 +38,44 @@ class WidgetTest(unittest.TestCase):
         r = widgets.Radio(self.root, True)
         self.assertTrue(r.get())
 
+    def test_row_paddings_scale_with_dpi(self):
+        old = self.root.tk.call("tk", "scaling")
+        self.root.tk.call("tk", "scaling", 2.0)  # 150%
+        try:
+            card = tk.Frame(self.root)
+            card.pack()
+            widgets.nav_row(card, "알람음", lambda: None)
+            widgets.field_row(card, "이름", tk.StringVar(master=self.root))
+            rows = card.winfo_children()
+            self.assertEqual(int(rows[0].pack_info()["pady"]), 12)  # 8px x 1.5
+            self.assertEqual(int(rows[1].pack_info()["pady"]), 9)  # 6px x 1.5
+        finally:
+            self.root.tk.call("tk", "scaling", old)
+
+    def test_background_stripes_capped(self):
+        p = widgets.Page(self.root)
+        p._draw_bg(400, 20000)
+        self.assertLessEqual(len(p.find_withtag("bg")), 400)
+
+    def test_pill_image_cache_bounded_and_buttons_keep_images(self):
+        b = widgets.PillButton(self.root, "완료", lambda: None)
+        b.pack()
+        self.root.update()
+        for w in range(10, 10 + theme.PILL_CACHE_MAX + 30):
+            theme.pill(self.root, w, 6, "#3E7BFA")
+        pills = [k for k in theme._cache(self.root) if k[0] == "pill"]
+        self.assertLessEqual(len(pills), theme.PILL_CACHE_MAX)
+        self.assertGreater(b._pill.width(), 0)  # 캐시에서 빠져도 단추 그림은 살아 있다
+
+    def test_pill_widths_share_images_in_steps(self):
+        imgs = set()
+        for w in (201, 202, 203):
+            b = widgets.PillButton(self.root, "x", lambda: None, width=w)
+            b.pack()
+            self.root.update()
+            imgs.add(str(b._pill))
+        self.assertEqual(len(imgs), 1)
+
     def test_page_stacks_blocks(self):
         p = widgets.Page(self.root)
         p.pack(fill="both", expand=True)
@@ -94,6 +132,32 @@ class WidgetTest(unittest.TestCase):
     def _click(self, w):
         w.event_generate("<ButtonPress-1>", x=5, y=5)
         w.event_generate("<ButtonRelease-1>", x=5, y=5)
+
+    def test_pill_keyboard_invokes_and_respects_hold(self):
+        got = []
+        b = widgets.PillButton(self.root, "완료", lambda: got.append(1))
+        b.pack()
+        self.root.update()
+        self.assertTrue(int(b.cget("takefocus")))
+        b.focus_force()  # Tab으로 초점이 온 상태
+        self.root.update()
+        b.event_generate("<KeyPress-space>")
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, [1, 1])
+        b.hold_clicks(10)
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, [1, 1])
+
+    def test_pill_key_does_not_reach_window_binding(self):
+        """단추에서 Enter를 누르면 그 단추만 실행되고, 창의 Enter(확인) 바인딩까지 가지 않는다."""
+        got = []
+        self.root.bind("<Return>", lambda _e: got.append("window"))
+        b = widgets.PillButton(self.root, "취소", lambda: got.append("button"))
+        b.pack()
+        b.focus_force()
+        self.root.update()
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, ["button"])
 
     def test_buttons_ignore_release_without_press(self):
         """다른 곳에서 누른 마우스를 단추 위에서 떼면(창이 포인터 아래 새로 뜬 경우 등) 눌리지 않는다."""

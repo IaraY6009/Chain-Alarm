@@ -139,7 +139,14 @@ fun SoundScreen(mode: SoundMode, onBack: () -> Unit, onRenamed: (old: String, ne
             try {
                 val added = withContext(Dispatchers.IO) {
                     val name = displayName(ctx, uri) ?: "sound"
-                    ctx.contentResolver.openInputStream(uri)!!.use { input -> Repo.use(ctx) { s, _ -> SoundLib.add(s, name, input) } }
+                    // 복사는 잠금 밖에서(큰 파일이어도 알람 처리가 기다리지 않게), 잠금 안에서는 이름만 붙인다
+                    val dir = Repo.use(ctx) { s, _ -> s.soundsDir }
+                    val staged = ctx.contentResolver.openInputStream(uri)!!.use { input -> SoundLib.stage(dir, input) }
+                    try {
+                        Repo.use(ctx) { s, _ -> SoundLib.add(s, name, staged) }
+                    } finally {
+                        staged.delete()  // 이미 옮겨졌으면 아무 일도 없다
+                    }
                 }
                 if (pick != null) sel = added
                 version++

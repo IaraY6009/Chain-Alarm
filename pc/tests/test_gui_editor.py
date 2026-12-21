@@ -78,6 +78,17 @@ class EditorTest(unittest.TestCase):
         finally:
             self.root.tk.call("tk", "scaling", old)
 
+    def test_closing_step_dialog_restores_editor_grab(self):
+        dlg = self.open(chain_draft())
+        self.assertEqual(dlg.grab_current(), dlg)
+        dlg.edit_step(0)
+        self.root.update_idletasks()
+        step = next(w for w in dlg.winfo_children() if isinstance(w, StepDialog))
+        self.assertEqual(dlg.grab_current(), step)
+        step.destroy()
+        self.root.update()
+        self.assertEqual(dlg.grab_current(), dlg)
+
     def test_read_draft_roundtrip(self):
         d = chain_draft()
         dlg = self.open(d)

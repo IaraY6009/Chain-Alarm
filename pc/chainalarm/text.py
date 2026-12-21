@@ -79,7 +79,7 @@ def parse_snooze(min_text: str, sec_text: str) -> int:
     vals = []
     for t in (min_text, sec_text):
         t = (t or "").strip()
-        if t and not t.isdigit():
+        if t and not (t.isascii() and t.isdigit()):
             raise ValueError("분과 초는 숫자로 입력해 주세요.")
         vals.append(int(t) if t else 0)
     m, s = vals

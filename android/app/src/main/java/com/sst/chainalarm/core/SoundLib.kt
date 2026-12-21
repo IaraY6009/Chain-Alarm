@@ -13,8 +13,12 @@ object SoundLib {
     const val ORDER_FILE = "sound_order.json"
     private val BAD_CHARS = "\\/:*?\"<>|".toSet()
 
+    private const val STAGE_PREFIX = ".incoming-"
+    private const val STAGE_MAX_AGE_MS = 10 * 60 * 1000L
+
     private fun files(store: Store): List<String> =
-        store.soundsDir.listFiles()?.filter { it.isFile && it.name != DEFAULT }?.map { it.name }?.sorted() ?: emptyList()
+        store.soundsDir.listFiles()?.filter { it.isFile && it.name != DEFAULT && !it.name.startsWith(STAGE_PREFIX) }
+            ?.map { it.name }?.sorted() ?: emptyList()
 
     private fun readOrder(store: Store): List<String> = try {
         val a = JSONArray(File(store.dir, ORDER_FILE).readText())
@@ -108,18 +112,43 @@ object SoundLib {
     }
 
     /** 파일을 sounds 폴더로 복사하고(같은 이름이 있으면 'a(2).wav') 목록 맨 끝에 둔다. */
-    fun add(store: Store, name: String, input: InputStream): String {
-        val dir = store.soundsDir
+    /**
+     * 파일 복사(크면 느림)는 데이터 잠금 밖에서: sounds 폴더 안 숨은 임시 파일로 받아 둔다.
+     * 실패하면 임시 파일을 지우고 예외를 그대로 올린다. 오래된(앱이 복사 중 꺼져 남은) 임시 파일은 함께 정리한다.
+     */
+    fun stage(dir: File, input: InputStream): File {
         dir.mkdirs()
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.filter { it.name.startsWith(STAGE_PREFIX) && now - it.lastModified() > STAGE_MAX_AGE_MS }
+            ?.forEach { it.delete() }
+        val tmp = File.createTempFile(STAGE_PREFIX, ".tmp", dir)
+        try {
+            tmp.outputStream().use { input.copyTo(it) }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+        return tmp
+    }
+
+    /** 잠금 안에서: stage로 받아 둔 파일에 겹치지 않는 이름을 붙이고 목록 맨 끝에 둔다(이름 바꾸기만 하므로 빠름). */
+    fun add(store: Store, name: String, staged: File): String {
+        val dir = store.soundsDir
         val names = ordered(store)
-        val clean = File(name).name.ifEmpty { "sound" }
+        val clean = File(name).name.ifEmpty { "sound" }.let { if (it.startsWith(STAGE_PREFIX)) "sound" else it }
         val stem = clean.substringBeforeLast('.', clean)
         val ext = if ('.' in clean) "." + clean.substringAfterLast('.') else ""
         var candidate = clean
         var n = 2
         while (candidate == DEFAULT || File(dir, candidate).exists()) candidate = "$stem($n)$ext".also { n++ }
-        File(dir, candidate).outputStream().use { input.copyTo(it) }
+        val target = File(dir, candidate)
+        if (!staged.renameTo(target)) {
+            staged.copyTo(target)
+            staged.delete()
+        }
         writeOrder(store, names.filter { it != candidate } + candidate)
         return candidate
     }
+
+    fun add(store: Store, name: String, input: InputStream): String = add(store, name, stage(store.soundsDir, input))
 }

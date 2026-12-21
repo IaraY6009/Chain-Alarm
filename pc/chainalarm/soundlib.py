@@ -10,6 +10,7 @@ from .store import Store
 
 ORDER_FILE = "sound_order.json"
 _BAD_CHARS = set('\\/:*?"<>|')
+_TRASH = ".deleting"
 BUSY_MSG = "알람음이 재생 중이라 바꿀 수 없습니다. 알람을 끈 뒤 다시 시도해 주세요."
 
 
@@ -22,7 +23,8 @@ class SoundBusyError(ValueError):
 
 def _files(store: Store) -> list[str]:
     try:
-        return sorted(p.name for p in store.sounds_dir.iterdir() if p.is_file() and p.name != DEFAULT)
+        return sorted(p.name for p in store.sounds_dir.iterdir()
+                      if p.is_file() and p.name != DEFAULT and not p.name.endswith(_TRASH))
     except OSError:
         return []
 
@@ -79,19 +81,36 @@ def uses(store: Store, name: str) -> int:
 
 
 def _retarget(store: Store, old: str, new: str | None) -> int:
+    """old를 쓰던 알람을 new로 바꿔 저장한다. 저장에 실패하면 메모리도 되돌리고 OSError를 그대로 올린다."""
     with store.lock:
-        n = 0
-        for r in _refs(store):
-            if r.sound == old:
-                r.sound = new
-                n += 1
-        if n:
-            store.save()
-    return n
+        changed = [r for r in _refs(store) if r.sound == old]
+        for r in changed:
+            r.sound = new
+        if changed:
+            try:
+                store.save()
+            except OSError:
+                for r in changed:
+                    r.sound = old
+                raise
+    return len(changed)
+
+
+def _save_order(store: Store, names: list[str]) -> None:
+    """순서 파일은 못 써도 괜찮다: 없거나 낡은 이름은 ordered()가 이름순으로 채운다."""
+    try:
+        _write_order(store, names)
+    except OSError:
+        pass
+
+
+def _save_error(e: OSError) -> ValueError:
+    return ValueError(f"알람음 정보를 저장하지 못했습니다: {e.strerror or e}")
 
 
 def rename(store: Store, old: str, new_stem: str) -> str:
-    """확장자는 그대로 두고 이름만 바꾼다. 새 파일 이름을 돌려준다."""
+    """확장자는 그대로 두고 이름만 바꾼다. 새 파일 이름을 돌려준다.
+    알람 정보를 저장하지 못하면 파일 이름도 되돌린다(디스크와 메모리가 어긋나지 않게)."""
     _check(store, old)
     stem = (new_stem or "").strip()
     if not stem:
@@ -101,30 +120,67 @@ def rename(store: Store, old: str, new_stem: str) -> str:
         raise ValueError("쓸 수 없는 이름입니다.")
     if new == old:
         return old
-    if (store.sounds_dir / new).exists():
+    src, dst = store.sounds_dir / old, store.sounds_dir / new
+    # Windows는 대소문자를 구분하지 않으므로 대소문자만 바꿀 때는 '이미 있음'이 아니다.
+    if new.lower() != old.lower() and dst.exists():
         raise ValueError("이미 있는 이름입니다.")
     names = ordered(store)
     try:
-        (store.sounds_dir / old).replace(store.sounds_dir / new)
+        src.replace(dst)
     except OSError:
         raise SoundBusyError() from None
-    _retarget(store, old, new)
+    try:
+        _retarget(store, old, new)
+    except OSError as e:
+        try:
+            dst.replace(src)
+        except OSError:
+            pass
+        raise _save_error(e) from None
     names[names.index(old)] = new
-    _write_order(store, names)
+    _save_order(store, names)
     return new
 
 
-def delete(store: Store, name: str) -> int:
-    """파일을 지우고, 이 소리를 쓰던 알람은 기본음으로 바꾼다. 바뀐 알람 수를 돌려준다."""
-    _check(store, name)
-    names = ordered(store)
+def purge_trash(store: Store) -> None:
+    """지우다 남은 임시 파일(재생 중이라 바로 못 지운 것)을 다시 지운다."""
     try:
-        (store.sounds_dir / name).unlink()
+        leftovers = [p for p in store.sounds_dir.iterdir() if p.name.endswith(_TRASH)]
+    except OSError:
+        return
+    for p in leftovers:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def delete(store: Store, name: str) -> int:
+    """파일을 지우고, 이 소리를 쓰던 알람은 기본음으로 바꾼다. 바뀐 알람 수를 돌려준다.
+    파일을 먼저 임시 이름으로 옮겨 두어, 알람 정보를 저장하지 못하면 되살린다."""
+    _check(store, name)
+    purge_trash(store)
+    names = ordered(store)
+    src = store.sounds_dir / name
+    trash = store.sounds_dir / (name + _TRASH)
+    try:
+        src.replace(trash)
     except OSError:
         raise SoundBusyError() from None
-    n = _retarget(store, name, None)
+    try:
+        n = _retarget(store, name, None)
+    except OSError as e:
+        try:
+            trash.replace(src)
+        except OSError:
+            pass
+        raise _save_error(e) from None
+    try:
+        trash.unlink()
+    except OSError:
+        pass  # 목록에서는 숨기고, 다음 삭제나 앱 시작 때 purge_trash가 지운다
     names.remove(name)
-    _write_order(store, names)
+    _save_order(store, names)
     return n
 
 

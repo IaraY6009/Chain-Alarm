@@ -44,10 +44,10 @@ class StepDialog(widgets.DialogBase):
         if on_move or on_delete:
             tools = tk.Frame(p)
             if on_move:
-                widgets.PillButton(tools, "▲ 위로", lambda: self._do(lambda: on_move(-1)), kind="plain").pack(side="left", padx=2)
-                widgets.PillButton(tools, "▼ 아래로", lambda: self._do(lambda: on_move(1)), kind="plain").pack(side="left", padx=2)
+                widgets.PillButton(tools, "▲ 위로", lambda: self._do(lambda: on_move(-1)), kind="plain").pack(side="left", padx=theme.d(2))
+                widgets.PillButton(tools, "▼ 아래로", lambda: self._do(lambda: on_move(1)), kind="plain").pack(side="left", padx=theme.d(2))
             if on_delete:
-                widgets.PillButton(tools, "삭제", lambda: self._do(on_delete), kind="danger").pack(side="left", padx=2)
+                widgets.PillButton(tools, "삭제", lambda: self._do(on_delete), kind="danger").pack(side="left", padx=theme.d(2))
             p.add_widget(tools, align="center")
         self._show_sound()
         self.add_buttons("확인", self.ok)
@@ -124,21 +124,21 @@ class EditorDialog(widgets.DialogBase):
         self.hour_var = tk.IntVar(master=self, value=draft.hour)
         self.minute_var = tk.IntVar(master=self, value=draft.minute)
         tm = tk.Frame(a, bg=theme.CARD)
-        tm.pack(pady=(6, 4))
+        tm.pack(pady=(theme.d(6), theme.d(4)))
         self.ampm_btn = widgets.PillButton(tm, "오전", self.toggle_ampm, kind="ghost", width=theme.px(self, 64))
-        self.ampm_btn.grid(row=1, column=0, padx=(0, 6))
+        self.ampm_btn.grid(row=1, column=0, padx=(theme.d(0), theme.d(6)))
         self.hour_label = self._spinner(tm, 1, self.step_hour)
-        widgets.label(tm, ":", 30, True).grid(row=1, column=2, padx=4)
+        widgets.label(tm, ":", 30, True).grid(row=1, column=2, padx=theme.d(4))
         self.minute_label = self._spinner(tm, 3, self.step_minute)
         days = tk.Frame(a, bg=theme.CARD)
-        days.pack(pady=(6, 0))
+        days.pack(pady=(theme.d(6), theme.d(0)))
         self.day_buttons: dict[int, widgets.DayToggle] = {}
         for d in theme.DAY_ORDER:
             color = theme.SUNDAY if d == 6 else theme.SATURDAY if d == 5 else theme.TEXT
             b = widgets.DayToggle(days, theme.DAY_LETTERS[d], d in draft.days, color=color)
-            b.pack(side="left", padx=2)
+            b.pack(side="left", padx=theme.d(2))
             self.day_buttons[d] = b
-        widgets.label(a, "요일을 고르지 않으면 매일 울립니다", 9, fg=theme.SUB).pack(pady=(2, 6))
+        widgets.label(a, "요일을 고르지 않으면 매일 울립니다", 9, fg=theme.SUB).pack(pady=(theme.d(2), theme.d(6)))
         widgets.divider(a)
         self.repeat_switch = widgets.switch_row(a, "매주 반복 (끄면 한 번만)", draft.repeat)
         self.anchor_label_var = tk.StringVar(master=self, value=draft.anchor_label)
@@ -161,7 +161,7 @@ class EditorDialog(widgets.DialogBase):
         head = tk.Frame(ch, bg=theme.CARD)
         head.pack(fill="x")
         widgets.label(head, "체인 알람", 12, True).pack(side="left")
-        widgets.label(head, "앞 알람 기준 간격", 9, fg=theme.SUB).pack(side="left", padx=6)
+        widgets.label(head, "앞 알람 기준 간격", 9, fg=theme.SUB).pack(side="left", padx=theme.d(6))
         widgets.IconButton(head, "+", self.add_step, font_size=16).pack(side="right")
         self.steps_box = tk.Frame(ch, bg=theme.CARD)
         self.steps_box.pack(fill="x")
@@ -270,10 +270,10 @@ class EditorDialog(widgets.DialogBase):
         for i, s in enumerate(self.steps):
             widgets.divider(self.steps_box)
             row = StepRow(self.steps_box, self, i, s, i + first)
-            row.pack(fill="x", pady=6)
+            row.pack(fill="x", pady=theme.d(6))
             self.step_rows.append(row)
         if not self.steps:
-            widgets.label(self.steps_box, "+ 단추로 체인 알람을 추가하세요.", 10, fg=theme.SUB).pack(pady=10)
+            widgets.label(self.steps_box, "+ 단추로 체인 알람을 추가하세요.", 10, fg=theme.SUB).pack(pady=theme.d(10))
 
     def add_step(self) -> None:
         def ok(s: StepDraft) -> None:
