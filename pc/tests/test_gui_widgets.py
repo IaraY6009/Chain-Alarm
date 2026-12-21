@@ -1,0 +1,119 @@
+import gc
+import tkinter as tk
+import unittest
+
+from chainalarm.gui import theme, widgets
+
+
+class WidgetTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("400x300+0+0")
+
+    def tearDown(self):
+        self.root.destroy()
+        self.root = None
+        gc.collect()
+
+    def test_png_loads_in_tk(self):
+        img = tk.PhotoImage(master=self.root, data=theme.png(5, 3, lambda x, y: (255, 0, 0, 128)))
+        self.assertEqual((img.width(), img.height()), (5, 3))
+
+    def test_switch_toggles_and_calls_back(self):
+        got = []
+        s = widgets.Switch(self.root, False, got.append)
+        s.pack()
+        self.root.update()
+        s.event_generate("<Button-1>")
+        self.assertEqual((s.get(), got), (True, [True]))
+        s.set(False)  # 코드에서 바꾸면 콜백 없음
+        self.assertEqual((s.get(), got), (False, [True]))
+
+    def test_check_and_radio(self):
+        c = widgets.CircleCheck(self.root, False)
+        c.pack()
+        self.root.update()
+        c.event_generate("<Button-1>")
+        self.assertTrue(c.get())
+        r = widgets.Radio(self.root, True)
+        self.assertTrue(r.get())
+
+    def test_page_stacks_blocks(self):
+        p = widgets.Page(self.root)
+        p.pack(fill="both", expand=True)
+        t = p.add_text("머리말", 20, bold=True)
+        a = p.add_card()
+        tk.Label(a, text="x", bg=theme.CARD).pack()
+        b = p.add_card()
+        tk.Label(b, text="y", bg=theme.CARD).pack()
+        self.root.update()
+        self.assertLess(p.bbox(t.item)[3], a.winfo_y())
+        self.assertLess(a.winfo_y() + a.winfo_height(), b.winfo_y())
+
+    def test_page_hide_block(self):
+        p = widgets.Page(self.root)
+        p.pack(fill="both", expand=True)
+        a = p.add_card()
+        tk.Label(a, text="x" * 3, bg=theme.CARD, height=3).pack()
+        b = p.add_card()
+        tk.Label(b, text="y", bg=theme.CARD).pack()
+        self.root.update()
+        y_before = b.winfo_y()
+        p.set_visible(a, False)
+        self.root.update()
+        self.assertFalse(p.is_visible(a))
+        self.assertLess(b.winfo_y(), y_before)
+
+    def test_page_wheel_scrolls_only_when_long(self):
+        p = widgets.Page(self.root)
+        p.pack(fill="both", expand=True)
+        f = p.add_card()
+        tk.Label(f, text="x", bg=theme.CARD).pack()
+        self.root.update()
+        p.event_generate("<MouseWheel>", delta=-120)
+        self.assertEqual(p.yview()[0], 0.0)
+        for i in range(30):
+            tk.Label(f, text=f"줄 {i}", bg=theme.CARD).pack()
+        self.root.update()
+        p.event_generate("<MouseWheel>", delta=-120)
+        self.root.update()
+        self.assertGreater(p.yview()[0], 0.0)
+
+    def test_pill_invoke(self):
+        got = []
+        b = widgets.PillButton(self.root, "저장", lambda: got.append(1))
+        b.pack()
+        self.root.update()
+        b.invoke()
+        b.config_state(False)
+        b.invoke()
+        self.assertEqual(got, [1])
+        b.set_text("저장됨")
+        self.assertEqual(b.text, "저장됨")
+
+    def test_segmented(self):
+        var = tk.StringVar(master=self.root, value="a")
+        s = widgets.Segmented(self.root, [("a", "가"), ("b", "나")], var)
+        s.pack()
+        self.root.update()
+        s.buttons["b"].invoke()
+        self.assertEqual(var.get(), "b")
+
+    def test_scale_images(self):
+        self.root.tk.call("tk", "scaling", 96 / 72)
+        w1 = theme.switch_img(self.root, True).width()
+        self.root.tk.call("tk", "scaling", 192 / 72)
+        w2 = theme.switch_img(self.root, True).width()
+        self.assertAlmostEqual(w2 / w1, 2.0, delta=0.1)
+
+    def test_ampm(self):
+        self.assertEqual([theme.ampm(h, m) for h, m in ((0, 5), (7, 30), (12, 0), (23, 59))],
+                         [("오전", "12:05"), ("오전", "7:30"), ("오후", "12:00"), ("오후", "11:59")])
+
+    def test_gradient_color(self):
+        self.assertEqual(theme.gradient_at(0.0, theme.PAGE_GRADIENT), theme.BG_TOP)
+        self.assertEqual(theme.gradient_at(1.0, theme.PAGE_GRADIENT), theme.BG_BOTTOM)
+
+
+if __name__ == "__main__":
+    unittest.main()
