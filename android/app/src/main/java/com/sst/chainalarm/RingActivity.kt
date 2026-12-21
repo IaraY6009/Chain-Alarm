@@ -16,6 +16,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sst.chainalarm.core.SNOOZE_MAX_SEC
+import com.sst.chainalarm.core.SNOOZE_MIN_SEC
+import com.sst.chainalarm.core.formatSnooze
 import java.time.format.DateTimeFormatter
 
 /** 잠금 화면 위에 뜨는 알람 응답 화면. */
@@ -41,7 +44,7 @@ class RingActivity : ComponentActivity() {
         LaunchedEffect(r) { if (r == null) finish() }
         if (r == null) return
         val (name, label, snoozeDefault) = remember(r) { Notifications.labelOf(this, r) }
-        var minutes by remember(r) { mutableIntStateOf(snoozeDefault) }
+        var seconds by remember(r) { mutableIntStateOf(snoozeDefault) }
         Column(
             Modifier.fillMaxSize().background(Color(0xFF1F4E79)).padding(28.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -59,15 +62,15 @@ class RingActivity : ComponentActivity() {
             ) { Text("완료", fontSize = 22.sp) }
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { if (minutes > 1) minutes-- }) { Text("−", color = Color.White, fontSize = 20.sp) }
-                Text("  ${minutes}분  ", color = Color.White, fontSize = 22.sp)
-                OutlinedButton(onClick = { if (minutes < 30) minutes++ }) { Text("+", color = Color.White, fontSize = 20.sp) }
+                OutlinedButton(onClick = { seconds = (seconds - 60).coerceAtLeast(SNOOZE_MIN_SEC) }) { Text("−", color = Color.White, fontSize = 20.sp) }
+                Text("  ${formatSnooze(seconds)}  ", color = Color.White, fontSize = 22.sp)
+                OutlinedButton(onClick = { seconds = (seconds + 60).coerceAtMost(SNOOZE_MAX_SEC) }) { Text("+", color = Color.White, fontSize = 20.sp) }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = { RingService.respond(this@RingActivity, RingService.ACT_SNOOZE, r, minutes) },
+                onClick = { RingService.respond(this@RingActivity, RingService.ACT_SNOOZE, r, seconds) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) { Text("${minutes}분 미루기", color = Color.White, fontSize = 20.sp) }
+            ) { Text("${formatSnooze(seconds)} 미루기", color = Color.White, fontSize = 20.sp) }
         }
     }
 }

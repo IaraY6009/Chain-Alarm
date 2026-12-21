@@ -185,8 +185,17 @@ class Store(val dir: File) {
         while (state.log.size > LOG_MAX) state.log.removeAt(0)
     }
 
-    fun exportJson(): String = JSONObject().put("schema", SCHEMA)
-        .put("templates", JSONArray(templates.map { it.toJson() })).toString(2)
+    /** 목록에서 id의 템플릿을 toIndex 자리로 옮긴다(범위 밖이면 끝으로 자름, 없는 id는 무시). */
+    fun move(id: String, toIndex: Int) {
+        val i = templates.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val t = templates.removeAt(i)
+        templates.add(toIndex.coerceIn(0, templates.size), t)
+    }
+
+    /** ids가 있으면 그 템플릿만(목록 순서 유지), 없으면 전부. */
+    fun exportJson(ids: Collection<String>? = null): String = JSONObject().put("schema", SCHEMA)
+        .put("templates", JSONArray(templates.filter { ids == null || it.id in ids }.map { it.toJson() })).toString(2)
 
     fun importJson(text: String): Int {
         val new = parseTemplates(text)

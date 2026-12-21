@@ -21,7 +21,7 @@ private data class StepDraft(val label: String, val duration: String, val sound:
 @Composable
 fun Editor(initial: Template?, onDone: () -> Unit) {
     val ctx = LocalContext.current
-    val sounds = remember { Sounds.list(Repo.use(ctx) { s, _ -> s.soundsDir }) }
+    val sounds = remember { Repo.use(ctx) { s, _ -> SoundLib.ordered(s) } }
     var type by remember { mutableStateOf(initial?.type ?: "static_chain") }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val a = initial?.anchor
@@ -36,7 +36,7 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
             addAll(initial?.steps?.map { StepDraft(it.label, formatDuration(it.offsetSec), it.sound, it.enabled) } ?: emptyList())
         }
     }
-    var snooze by remember { mutableIntStateOf(initial?.snoozeMin ?: 5) }
+    var snooze by remember { mutableIntStateOf((initial?.snoozeSec ?: 300) / 60) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     // 새 템플릿: 저장 후 바로 켤지(동적 체인은 켜는 순간 시작되므로 기본 꺼짐)
@@ -56,7 +56,7 @@ fun Editor(initial: Template?, onDone: () -> Unit) {
             }
             val draft = Template(
                 id = initial?.id ?: newId(), name = name.trim(), type = type, enabled = false,
-                snoozeMin = snooze, anchor = anchor, steps = parsed,
+                snoozeSec = snooze * 60, anchor = anchor, steps = parsed,
             ).validated()
             Repo.use(ctx) { s, e ->
                 if (initial == null) {

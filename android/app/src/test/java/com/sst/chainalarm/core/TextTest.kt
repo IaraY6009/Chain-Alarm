@@ -2,6 +2,7 @@ package com.sst.chainalarm.core
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDateTime
 
 class TextTest {
     @Test fun parseDurationCases() {
@@ -24,6 +25,43 @@ class TextTest {
     @Test fun formatDurationCases() {
         assertEquals("1시간 30분", formatDuration(5400))
         assertEquals("1분 30초", formatDuration(90))
+    }
+
+    @Test fun formatSnoozeCases() {
+        assertEquals(listOf("5분", "1분 30초", "1분", "30분", "1분 15초"), listOf(300, 90, 60, 1800, 75).map { formatSnooze(it) })
+    }
+
+    @Test fun parseSnoozeCases() {
+        assertEquals(90, parseSnooze("1", "30"))
+        assertEquals(300, parseSnooze(" 5 ", ""))
+        val bad = listOf("a" to "0" to "숫자", "1" to "60" to "0~59", "0" to "30" to "1분~30분", "30" to "1" to "1분~30분",
+            "" to "" to "1분~30분", "-1" to "0" to "숫자")
+        for ((ms, msg) in bad) {
+            try {
+                parseSnooze(ms.first, ms.second); fail("$ms")
+            } catch (e: IllegalArgumentException) {
+                assertTrue("$ms: ${e.message}", e.message!!.contains(msg))
+            }
+        }
+    }
+
+    @Test fun ampmCases() {
+        assertEquals("오후" to "1:05", ampm(13, 5))
+        assertEquals("오전" to "12:05", ampm(0, 5))
+        assertEquals("오후" to "12:00", ampm(12, 0))
+        assertEquals("오전" to "7:30", ampm(7, 30))
+    }
+
+    @Test fun remainingTextCases() {
+        val n = LocalDateTime.of(2026, 12, 21, 4, 18)
+        assertEquals("3시간 12분 후에 알람", remainingText(n, LocalDateTime.of(2026, 12, 21, 7, 30)))
+        assertEquals("1분 이내에 알람", remainingText(n, n.plusSeconds(40)))
+        assertEquals("12분 후에 알람", remainingText(n, n.plusMinutes(12)))
+        assertEquals("3시간 후에 알람", remainingText(n, n.plusHours(3)))
+        assertEquals("1일 2시간 후에 알람", remainingText(n, n.plusDays(1).plusHours(2).plusMinutes(5)))
+        assertEquals("2일 후에 알람", remainingText(n, n.plusDays(2)))
+        assertEquals("12분 후에 알람", remainingText(n, n.plusMinutes(11).plusSeconds(30)))
+        assertEquals("켜진 알람이 없습니다", remainingText(n, null))
     }
 
     @Test fun versionCompare() {

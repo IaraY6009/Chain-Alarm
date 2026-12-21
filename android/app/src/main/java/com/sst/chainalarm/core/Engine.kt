@@ -99,11 +99,11 @@ class Engine(private val store: Store, private val clock: () -> LocalDateTime = 
         store.save()
     }
 
-    fun snooze(ring: Ring, minutes: Int) {
-        require(minutes in 1..30) { "미루기 시간은 1~30분이어야 합니다." }
+    fun snooze(ring: Ring, seconds: Int) {
+        require(seconds in SNOOZE_MIN_SEC..SNOOZE_MAX_SEC) { SNOOZE_ERROR }
         if (!take(ring)) return // 이미 처리했거나 템플릿을 꺼서 대기 목록에 없음
         val now = clock()
-        store.state.snoozes.add(Snooze(ring.templateId, ring.index, epoch(now.plusMinutes(minutes.toLong()))))
+        store.state.snoozes.add(Snooze(ring.templateId, ring.index, epoch(now.plusSeconds(seconds.toLong()))))
         store.addLog(ring.templateId, ring.index, "snooze", epoch(now))
         store.save(data = false)
     }

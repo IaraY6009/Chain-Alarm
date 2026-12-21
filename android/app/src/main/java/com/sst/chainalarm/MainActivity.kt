@@ -171,7 +171,7 @@ fun ListScreen(onEdit: (Template) -> Unit, onCreate: () -> Unit) {
                 val saved = withContext(Dispatchers.IO) {
                     val name = displayName(ctx, uri) ?: "sound"
                     ctx.contentResolver.openInputStream(uri)!!.use { input ->
-                        Sounds.add(Repo.use(ctx) { s, _ -> s.soundsDir }, name, input)
+                        Repo.use(ctx) { s, _ -> SoundLib.add(s, name, input) }
                     }
                 }
                 toast(ctx, "알람음을 추가했습니다: $saved")

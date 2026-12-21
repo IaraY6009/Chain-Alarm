@@ -54,4 +54,38 @@ fun isNewer(tag: String, current: String): Boolean {
 }
 
 val DAY_NAMES = listOf("월", "화", "수", "목", "금", "토", "일")
+
+/** 미루기 시간 표시: '5분', '1분 30초'. */
+fun formatSnooze(sec: Int): String = "${sec / 60}분" + if (sec % 60 != 0) " ${sec % 60}초" else ""
+
+/** 분·초 입력 칸 -> 초. 빈 칸은 0. 문구는 PC 버전과 같다. */
+fun parseSnooze(min: String, sec: String): Int {
+    val (m, s) = listOf(min, sec).map {
+        val t = it.trim()
+        require(t.all { c -> c in '0'..'9' } && t.length <= 6) { "분과 초는 숫자로 입력해 주세요." }
+        if (t.isEmpty()) 0 else t.toInt()
+    }
+    require(s <= 59) { "초는 0~59 사이여야 합니다." }
+    val total = m * 60 + s
+    require(total in SNOOZE_MIN_SEC..SNOOZE_MAX_SEC) { SNOOZE_ERROR }
+    return total
+}
+
+/** (오전/오후, '7:30'). 0시는 오전 12시, 12시는 오후 12시. */
+fun ampm(hour: Int, minute: Int): Pair<String, String> =
+    (if (hour < 12) "오전" else "오후") to "${(hour % 12).let { if (it == 0) 12 else it }}:${"%02d".format(minute)}"
+
+/** 머리말 문구: '3시간 12분 후에 알람'. 분은 올림, 1일 이상이면 분은 뺀다. */
+fun remainingText(now: java.time.LocalDateTime, at: java.time.LocalDateTime?): String {
+    if (at == null) return "켜진 알람이 없습니다"
+    val ms = java.time.Duration.between(now, at).toMillis()
+    if (ms < 60_000) return "1분 이내에 알람"
+    val total = (ms + 59_999) / 60_000
+    val d = total / 1440
+    val h = total % 1440 / 60
+    val m = total % 60
+    val parts = if (d > 0) listOf("${d}일", if (h > 0) "${h}시간" else "")
+    else listOf(if (h > 0) "${h}시간" else "", if (m > 0) "${m}분" else "")
+    return parts.filter { it.isNotEmpty() }.joinToString(" ") + " 후에 알람"
+}
 fun formatDays(days: List<Int>): String = if (days.isEmpty()) "매일" else days.joinToString("") { DAY_NAMES[it] }

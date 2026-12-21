@@ -1,30 +1,14 @@
 package com.sst.chainalarm
 
 import java.io.File
-import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** 사용자 알람음(sounds 폴더) 관리. 파일 이름 규칙은 PC 버전과 같다. */
+/** 알람음 파일 찾기와 기본음 만들기(목록·추가·이름 바꾸기·삭제는 core.SoundLib). */
 object Sounds {
-    const val DEFAULT = "default.wav"
-
-    fun list(dir: File): List<String> =
-        dir.listFiles()?.filter { it.isFile && it.name != DEFAULT }?.map { it.name }?.sorted() ?: emptyList()
-
-    fun add(dir: File, name: String, input: InputStream): String {
-        dir.mkdirs()
-        val clean = File(name).name.ifEmpty { "sound" }
-        val stem = clean.substringBeforeLast('.', clean)
-        val ext = if ('.' in clean) "." + clean.substringAfterLast('.') else ""
-        var candidate = clean
-        var n = 2
-        while (candidate == DEFAULT || File(dir, candidate).exists()) candidate = "$stem($n)$ext".also { n++ }
-        File(dir, candidate).outputStream().use { input.copyTo(it) }
-        return candidate
-    }
+    const val DEFAULT = com.sst.chainalarm.core.SoundLib.DEFAULT
 
     /** 이름에 해당하는 파일. 없거나 null이면 null(= 기본 알람음). */
     fun resolve(dir: File, name: String?): File? {
