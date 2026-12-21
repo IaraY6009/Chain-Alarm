@@ -183,6 +183,19 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(len(s.templates), 4)
         self.assertEqual(len({t.id for t in s.templates}), 4)
 
+    def test_export_selected_ids_only(self):
+        s = Store(self.dir)
+        s.load()
+        a, b, c = sample("a"), sample("b"), sample("c")
+        for t in (a, b, c):
+            s.add(t)
+        p = self.dir / "out.json"
+        s.export_json(p, [c.id, a.id])
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual([t["id"] for t in doc["templates"]], [a.id, c.id])  # 목록 순서 유지
+        s.export_json(p)
+        self.assertEqual(len(json.loads(p.read_text(encoding="utf-8"))["templates"]), 3)
+
     def test_import_invalid_adds_nothing(self):
         s = Store(self.dir)
         s.load()

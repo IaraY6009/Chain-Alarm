@@ -1,0 +1,136 @@
+"""사용자 알람음 관리: 표시 순서, 이름 바꾸기, 삭제(템플릿의 알람음 참조도 함께 갱신)."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from .sound import DEFAULT, add_sound
+from .store import Store
+
+ORDER_FILE = "sound_order.json"
+_BAD_CHARS = set('\\/:*?"<>|')
+BUSY_MSG = "알람음이 재생 중이라 바꿀 수 없습니다. 알람을 끈 뒤 다시 시도해 주세요."
+
+
+class SoundBusyError(ValueError):
+    """파일이 사용 중(재생 중)이라 이름을 바꾸거나 지울 수 없음."""
+
+    def __init__(self):
+        super().__init__(BUSY_MSG)
+
+
+def _files(store: Store) -> list[str]:
+    try:
+        return sorted(p.name for p in store.sounds_dir.iterdir() if p.is_file() and p.name != DEFAULT)
+    except OSError:
+        return []
+
+
+def _read_order(store: Store) -> list[str]:
+    try:
+        v = json.loads((store.dir / ORDER_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [n for n in v if isinstance(n, str)] if isinstance(v, list) else []
+
+
+def _write_order(store: Store, names: list[str]) -> None:
+    p = store.dir / ORDER_FILE
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(names, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def ordered(store: Store) -> list[str]:
+    """순서 파일에 있는 것 먼저, 나머지(새로 넣은 것)는 이름순으로 뒤에. 기본음은 빠진다."""
+    files = _files(store)
+    have = set(files)
+    head = [n for n in dict.fromkeys(_read_order(store)) if n in have]
+    return head + [n for n in files if n not in set(head)]
+
+
+def _check(store: Store, name: str) -> None:
+    if name == DEFAULT:
+        raise ValueError("기본 알람음은 바꿀 수 없습니다.")
+    if name not in _files(store):
+        raise ValueError(f"알람음을 찾을 수 없습니다: {name}")
+
+
+def move(store: Store, name: str, delta: int) -> None:
+    _check(store, name)
+    names = ordered(store)
+    i = names.index(name)
+    j = max(0, min(len(names) - 1, i + delta))
+    if i != j:
+        names.insert(j, names.pop(i))
+        _write_order(store, names)
+
+
+def _refs(store: Store):
+    for t in store.templates:
+        if t.anchor is not None:
+            yield t.anchor
+        yield from t.steps
+
+
+def uses(store: Store, name: str) -> int:
+    return sum(1 for r in _refs(store) if r.sound == name)
+
+
+def _retarget(store: Store, old: str, new: str | None) -> int:
+    with store.lock:
+        n = 0
+        for r in _refs(store):
+            if r.sound == old:
+                r.sound = new
+                n += 1
+        if n:
+            store.save()
+    return n
+
+
+def rename(store: Store, old: str, new_stem: str) -> str:
+    """확장자는 그대로 두고 이름만 바꾼다. 새 파일 이름을 돌려준다."""
+    _check(store, old)
+    stem = (new_stem or "").strip()
+    if not stem:
+        raise ValueError("이름을 입력해 주세요.")
+    new = stem + Path(old).suffix
+    if any(c in _BAD_CHARS for c in stem) or stem in (".", "..") or new.lower() == DEFAULT:
+        raise ValueError("쓸 수 없는 이름입니다.")
+    if new == old:
+        return old
+    if (store.sounds_dir / new).exists():
+        raise ValueError("이미 있는 이름입니다.")
+    names = ordered(store)
+    try:
+        (store.sounds_dir / old).replace(store.sounds_dir / new)
+    except OSError:
+        raise SoundBusyError() from None
+    _retarget(store, old, new)
+    names[names.index(old)] = new
+    _write_order(store, names)
+    return new
+
+
+def delete(store: Store, name: str) -> int:
+    """파일을 지우고, 이 소리를 쓰던 알람은 기본음으로 바꾼다. 바뀐 알람 수를 돌려준다."""
+    _check(store, name)
+    names = ordered(store)
+    try:
+        (store.sounds_dir / name).unlink()
+    except OSError:
+        raise SoundBusyError() from None
+    n = _retarget(store, name, None)
+    names.remove(name)
+    _write_order(store, names)
+    return n
+
+
+def add(store: Store, src: Path) -> str:
+    """파일을 sounds 폴더로 복사하고 목록 맨 끝에 둔다."""
+    names = ordered(store)
+    name = add_sound(store.sounds_dir, Path(src))
+    _write_order(store, [n for n in names if n != name] + [name])
+    return name

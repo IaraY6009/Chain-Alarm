@@ -56,6 +56,40 @@ def resolve(sounds_dir: Path, name: str | None) -> Path:
     return p if p.is_file() else default
 
 
+def _mci_default(cmd: str):
+    if sys.platform != "win32":
+        return "" if cmd.startswith("status") else 1
+    import ctypes
+    buf = ctypes.create_unicode_buffer(64)
+    r = ctypes.windll.winmm.mciSendStringW(cmd, buf, 64, None)
+    return buf.value if cmd.startswith("status") else r
+
+
+class Preview:
+    """알람음 미리 듣기: 한 번만 재생. 알람용 Player와 겹치지 않게 별도 MCI 별칭을 쓴다(wav 포함)."""
+    ALIAS = "chainalarm_preview"
+
+    def __init__(self, mci=None):
+        self._mci = mci or _mci_default
+        self.playing: str | None = None
+
+    def play(self, path: Path) -> None:
+        self.stop()
+        path = Path(path)
+        if self._mci(f'open "{path}" type mpegvideo alias {self.ALIAS}') != 0:
+            return
+        self._mci(f"play {self.ALIAS}")
+        self.playing = path.name
+
+    def is_playing(self) -> bool:
+        return self.playing is not None and self._mci(f"status {self.ALIAS} mode") == "playing"
+
+    def stop(self) -> None:
+        if self.playing is not None:
+            self._mci(f"close {self.ALIAS}")
+            self.playing = None
+
+
 class Player:
     """한 번에 하나의 알람음을 반복 재생한다."""
 

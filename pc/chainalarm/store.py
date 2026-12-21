@@ -171,8 +171,13 @@ class Store:
             log.append({"template_id": template_id, "index": index, "at": at, "action": action})
             del log[:-LOG_MAX]
 
-    def export_json(self, path: Path) -> None:
-        Path(path).write_text(json.dumps(self._doc(), ensure_ascii=False, indent=2), encoding="utf-8")
+    def export_json(self, path: Path, ids: list[str] | None = None) -> None:
+        """ids가 주어지면 그 템플릿만(목록 순서대로) 내보낸다."""
+        doc = self._doc()
+        if ids is not None:
+            keep = set(ids)
+            doc["templates"] = [t for t in doc["templates"] if t["id"] in keep]
+        Path(path).write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def import_json(self, path: Path) -> int:
         try:
