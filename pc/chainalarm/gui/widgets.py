@@ -235,7 +235,7 @@ class Page(tk.Canvas):
 
     def _draw_bg(self, W: int, total: int) -> None:
         self.delete("bg")
-        step = max(2, px(self, 2))
+        step = max(2, px(self, 2), -(-total // 400))  # 띠는 많아야 400개(긴 목록에서도 가볍게)
         for y in range(0, total, step):
             c = theme.gradient_at(y / total, self.gradient)
             self.create_rectangle(0, y, W, y + step, fill=c, outline="", tags=("bg",))
@@ -387,8 +387,11 @@ class PillButton(tk.Canvas):
         elif self._hover:
             fill = theme.mix(self.cget("bg"), "#000000", 0.06) if fill is None else theme.mix(fill, "#000000", 0.08)
         if fill is not None and w > 2:
-            self._pill = theme.pill(self, w, h, fill)
-            self.create_image(0, 0, image=self._pill, anchor="nw")
+            # 너비를 4px 단위로 맞춰 그림을 나눠 쓴다(창 크기를 끌어 바꿀 때 그림을 덜 새로 만들게)
+            step = max(1, px(self, 4))
+            iw = w - w % step if w > step else w
+            self._pill = theme.pill(self, iw, h, fill)
+            self.create_image((w - iw) // 2, 0, image=self._pill, anchor="nw")
         self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self._font)
         if self._focus and self.enabled:  # 키보드 초점 표시: 글자 아래 밑줄
             import tkinter.font as tkfont
@@ -506,7 +509,7 @@ class Segmented(tk.Frame):
         self.buttons: dict[str, PillButton] = {}
         for value, label in options:
             b = PillButton(self, label, lambda v=value: var.set(v), kind="plain", bg=bg)
-            b.pack(side="left", expand=True, fill="x", padx=2)
+            b.pack(side="left", expand=True, fill="x", padx=theme.d(2))
             self.buttons[value] = b
         var.trace_add("write", lambda *_: self._sync())
         self._sync()
@@ -542,7 +545,7 @@ def entry(parent, var: tk.StringVar, width: int = 20, size: int = 11, justify: s
 def nav_row(parent, title: str, command: Callable[[], None]) -> tk.Label:
     """'알람음      기본 알람음 ›' 처럼 눌러서 들어가는 설정 줄. 값 표시 Label을 돌려준다."""
     row = tk.Frame(parent, bg=CARD, cursor="hand2")
-    row.pack(fill="x", pady=8)
+    row.pack(fill="x", pady=theme.d(8))
     t = label(row, title, 11)
     t.pack(side="left")
     v = label(row, "", 10, fg=ACCENT, cursor="hand2")
@@ -554,7 +557,7 @@ def nav_row(parent, title: str, command: Callable[[], None]) -> tk.Label:
 
 def switch_row(parent, title: str, value: bool, command: Callable[[bool], None] | None = None) -> "Switch":
     row = tk.Frame(parent, bg=CARD)
-    row.pack(fill="x", pady=6)
+    row.pack(fill="x", pady=theme.d(6))
     label(row, title, 11).pack(side="left")
     s = Switch(row, value, command)
     s.pack(side="right")
@@ -563,12 +566,12 @@ def switch_row(parent, title: str, value: bool, command: Callable[[bool], None] 
 
 def field_row(parent, title: str, var: tk.StringVar, hint: str = "") -> tk.Entry:
     row = tk.Frame(parent, bg=CARD)
-    row.pack(fill="x", pady=6)
+    row.pack(fill="x", pady=theme.d(6))
     label(row, title, 11).pack(anchor="w")
     e = entry(row, var)
-    e.pack(fill="x", pady=(4, 0))
+    e.pack(fill="x", pady=(theme.d(4), theme.d(0)))
     if hint:
-        label(row, hint, 9, fg=theme.SUB).pack(anchor="w", pady=(2, 0))
+        label(row, hint, 9, fg=theme.SUB).pack(anchor="w", pady=(theme.d(2), theme.d(0)))
     return e
 
 

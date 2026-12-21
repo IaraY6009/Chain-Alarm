@@ -34,7 +34,7 @@ class ExportDialog(tk.Toplevel):
             var = tk.BooleanVar(master=self, value=True)
             self.vars[t.id] = var
             row = tk.Frame(card, bg=theme.CARD)
-            row.pack(fill="x", pady=6)
+            row.pack(fill="x", pady=theme.d(6))
             chk = widgets.CircleCheck(row, True, lambda v, tid=t.id: self._set(tid, v))
             chk.pack(side="right")
             self.checks[t.id] = chk

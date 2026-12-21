@@ -59,15 +59,15 @@ class RingWindow(tk.Toplevel):
 
         sf = tk.Frame(p)
         white = "#FFFFFF"
-        widgets.label(sf, "다시 울림", 11, fg=white).pack(side="left", padx=(0, 6))
+        widgets.label(sf, "다시 울림", 11, fg=white).pack(side="left", padx=(theme.d(0), theme.d(6)))
         self.minus_btn = widgets.IconButton(sf, "−", lambda: self.adjust(-60), fg=white, size=34)
         self.minus_btn.pack(side="left")
         self.min_var = tk.StringVar(master=self, value="5")
         self.sec_var = tk.StringVar(master=self, value="0")
         widgets.entry(sf, self.min_var, width=3, size=14, justify="center").pack(side="left")
-        widgets.label(sf, "분", 11, fg=white).pack(side="left", padx=(3, 6))
+        widgets.label(sf, "분", 11, fg=white).pack(side="left", padx=(theme.d(3), theme.d(6)))
         widgets.entry(sf, self.sec_var, width=3, size=14, justify="center").pack(side="left")
-        widgets.label(sf, "초", 11, fg=white).pack(side="left", padx=(3, 0))
+        widgets.label(sf, "초", 11, fg=white).pack(side="left", padx=(theme.d(3), theme.d(0)))
         self.plus_btn = widgets.IconButton(sf, "+", lambda: self.adjust(60), fg=white, size=34)
         self.plus_btn.pack(side="left")
         p.add_widget(sf, align="center")
