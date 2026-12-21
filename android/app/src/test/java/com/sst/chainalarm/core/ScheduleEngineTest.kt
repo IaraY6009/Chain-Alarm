@@ -10,7 +10,7 @@ import java.time.LocalDateTime
 private fun d(y: Int, mo: Int, day: Int, h: Int = 0, mi: Int = 0, s: Int = 0) = LocalDateTime.of(y, mo, day, h, mi, s)
 
 private fun tpl(type: String, anchor: Anchor?, steps: List<Step> = emptyList(), id: String = "T") =
-    Template(id, "t", type, true, 5, anchor, steps)
+    Template(id, "t", type, true, 300, anchor, steps)
 
 class ScheduleTest {
     @Test fun weekdayFilter() {
@@ -108,7 +108,7 @@ class EngineTest {
         eng.setEnabled("dyn", true)
         eng.collect()
         val r = at(60).ring.single()
-        eng.snooze(r, 5)
+        eng.snooze(r, 300)
         val second = at(120).ring
         assertEquals(listOf(1), second.map { it.index })
         eng.complete(second.single())
@@ -122,12 +122,20 @@ class EngineTest {
         addDaily()
         eng.collect()
         val r = at(60).ring.single()
-        for (bad in listOf(0, 31)) {
+        for (bad in listOf(0, 59, 1801)) {
             try {
                 eng.snooze(r, bad); fail()
             } catch (_: IllegalArgumentException) {
             }
         }
+    }
+
+    @Test fun engineSnoozeSeconds() {
+        addDaily()
+        eng.collect()
+        val r = at(60).ring.single()
+        eng.snooze(r, 90)
+        assertEquals(epoch(now.plusSeconds(90)), store.state.snoozes.single().due, 0.001)
     }
 
     @Test fun collectSplitsMissed() {
@@ -160,7 +168,7 @@ class EngineTest {
         store.add(tpl("dynamic_chain", null, listOf(Step("a", 60), Step("b", 600)), id = "dyn").copy(enabled = false))
         eng.setEnabled("dyn", true)
         eng.collect()
-        eng.snooze(at(60).ring.single(), 1)
+        eng.snooze(at(60).ring.single(), 60)
         now = start.plusSeconds(61)
         assertEquals(start.plusSeconds(120), eng.nextRingTime()) // 미루기(120초)가 체인 다음 알람(660초)보다 먼저
     }
@@ -169,7 +177,7 @@ class EngineTest {
         addDynamic()
         eng.setEnabled("dyn", true)
         eng.collect()
-        eng.snooze(at(60).ring.single(), 5)
+        eng.snooze(at(60).ring.single(), 300)
         eng.setEnabled("dyn", false)
         assertTrue(store.state.snoozes.isEmpty())
     }
@@ -204,7 +212,7 @@ class EngineTest {
         addDaily()
         eng.collect()
         val r = at(60).ring.single()
-        eng.snooze(r, 5)
+        eng.snooze(r, 300)
         assertTrue(store.state.pending.isEmpty())
         assertEquals(listOf(0), at(360).ring.map { it.index })
     }
@@ -233,7 +241,7 @@ class EngineTest {
         eng.collect()
         val r = at(60).ring.single()
         eng.complete(r)
-        eng.snooze(r, 5)
+        eng.snooze(r, 300)
         assertTrue(store.state.snoozes.isEmpty())
     }
 

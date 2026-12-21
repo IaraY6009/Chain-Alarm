@@ -31,16 +31,21 @@ def setup_style(root: tk.Misc) -> None:
     style.configure("Big.TButton", font=(FONT, 14, "bold"), padding=(10, 8))
 
 
-def center(win: tk.Toplevel | tk.Tk, parent: tk.Misc | None = None) -> None:
-    """요청 크기 기준으로 부모(보이면) 또는 화면 가운데에 둔다."""
+def center(win: tk.Toplevel | tk.Tk, parent: tk.Misc | None = None, size: tuple[int, int] | None = None) -> None:
+    """부모(보이면) 또는 화면 가운데에 둔다. size가 있으면 그 크기(실제로 정한 창 크기)로 계산하고,
+    창 아래쪽이 화면(작업 표시줄) 밖으로 나가지 않게 한다."""
     win.update_idletasks()
-    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+    w, h = size or (win.winfo_reqwidth(), win.winfo_reqheight())
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
     if parent is not None and parent.winfo_viewable():
         x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
         y = parent.winfo_rooty() + (parent.winfo_height() - h) // 3
     else:
-        x = (win.winfo_screenwidth() - w) // 2
-        y = (win.winfo_screenheight() - h) // 3
+        x = (sw - w) // 2
+        y = (sh - h) // 3
+    from .theme import px
+    x = min(x, sw - w)
+    y = min(y, sh - h - px(win, 88))
     win.geometry(f"+{max(0, x)}+{max(0, y)}")
 
 
@@ -56,6 +61,7 @@ def modal(win: tk.Toplevel, parent: tk.Misc) -> None:
     """부모가 보이면 그 위에 붙이고 입력을 잡는다(숨은 부모에 붙이면 창이 안 보이므로)."""
     if parent.winfo_viewable():
         win.transient(parent)
+        win.deiconify()  # 보이는 창에 transient를 걸면 Windows에서 다시 숨겨지는 경우가 있어 다시 띄운다
     root = win._root()
     if any(getattr(w, "never_blocked", False) and w.winfo_viewable() for w in root.winfo_children()):
         return  # 알람 창이 떠 있으면 입력을 잡지 않는다(완료/미루기 단추가 막히지 않게)

@@ -105,22 +105,22 @@ class AlarmController:
             return len(self._queue)
 
     def label(self, ring: Ring) -> tuple[str, str, str | None, int]:
-        """(템플릿 이름, 알람 이름, 알람음, 미루기 기본 분)."""
+        """(템플릿 이름, 알람 이름, 알람음, 미루기 기본 초)."""
         t = self.store.get(ring.template_id)
         if t is None:
-            return "(삭제된 템플릿)", "", None, 5
+            return "(삭제된 템플릿)", "", None, 300
         alarms = t.alarms()
         if ring.index >= len(alarms):
-            return t.name, "", None, t.snooze_min
+            return t.name, "", None, t.snooze_sec
         _, label, sound, _ = alarms[ring.index]
-        return t.name, label, sound, t.snooze_min
+        return t.name, label, sound, t.snooze_sec
 
     def complete(self, ring: Ring) -> None:
         self.engine.complete(ring)
         self._remove(ring)
 
-    def snooze(self, ring: Ring, minutes: int) -> None:
-        self.engine.snooze(ring, minutes)  # 범위 오류(ValueError)면 대기열에 그대로 둔다
+    def snooze(self, ring: Ring, seconds: int) -> None:
+        self.engine.snooze(ring, seconds)  # 범위 오류(ValueError)면 대기열에 그대로 둔다
         self._remove(ring)
 
     def _remove(self, ring: Ring) -> None:

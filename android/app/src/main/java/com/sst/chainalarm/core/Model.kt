@@ -8,6 +8,9 @@ import java.util.UUID
 val TYPES = listOf("static", "static_chain", "dynamic_chain")
 val TYPE_NAMES = mapOf("static" to "일반 알람", "static_chain" to "정적 체인", "dynamic_chain" to "동적 체인")
 const val MAX_OFFSET_SEC = 7 * 86400
+const val SNOOZE_MIN_SEC = 60
+const val SNOOZE_MAX_SEC = 1800
+const val SNOOZE_ERROR = "미루기 시간은 1분~30분 사이여야 합니다."
 
 fun newId(): String = UUID.randomUUID().toString().replace("-", "")
 
@@ -89,11 +92,12 @@ data class Step(val label: String, val offsetSec: Int, val sound: String? = null
 }
 
 data class Template(
-    val id: String, val name: String, val type: String, val enabled: Boolean, val snoozeMin: Int,
+    val id: String, val name: String, val type: String, val enabled: Boolean, val snoozeSec: Int,
     val anchor: Anchor?, val steps: List<Step> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("type", type)
-        .put("enabled", enabled).put("snooze_min", snoozeMin)
+        .put("enabled", enabled).put("snooze_sec", snoozeSec)
+        .put("snooze_min", (snoozeSec / 60).coerceIn(1, 30)) // 이전 버전 호환용
         .put("anchor", anchor?.toJson() ?: JSONObject.NULL)
         .put("steps", JSONArray(steps.map { it.toJson() }))
 
@@ -116,7 +120,10 @@ data class Template(
         fun fromJson(d: JSONObject): Template {
             val type = d.optString("type")
             req(type in TYPES, "알 수 없는 템플릿 종류입니다: $type")
-            val snooze = d.intIn("snooze_min", 1L..30L, "미루기 시간은 1~30분이어야 합니다.", default = 5)
+            // snooze_sec(v1.2~)이 있으면 그것, 없으면 이전 버전의 snooze_min
+            val snooze = if (d.has("snooze_sec") && !d.isNull("snooze_sec")) {
+                d.intIn("snooze_sec", SNOOZE_MIN_SEC.toLong()..SNOOZE_MAX_SEC.toLong(), SNOOZE_ERROR)
+            } else d.intIn("snooze_min", 1L..30L, SNOOZE_ERROR, default = 5) * 60
             var anchor = if (d.has("anchor") && !d.isNull("anchor")) {
                 val a = d.get("anchor")
                 req(a is JSONObject, "anchor 형식이 올바르지 않습니다.")
@@ -142,7 +149,7 @@ data class Template(
             val id = d.strOrNull("id")?.ifEmpty { null } ?: newId()
             return Template(
                 id = id, name = (d.strOrNull("name") ?: "").ifEmpty { "이름 없음" }, type = type,
-                enabled = d.bool("enabled", false), snoozeMin = snooze, anchor = anchor, steps = steps,
+                enabled = d.bool("enabled", false), snoozeSec = snooze, anchor = anchor, steps = steps,
             )
         }
     }

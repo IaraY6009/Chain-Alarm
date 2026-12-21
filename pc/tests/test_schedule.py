@@ -6,7 +6,7 @@ from chainalarm.schedule import Ring, anchor_occurrences, chain_end, first_occur
 
 
 def tpl(type_, anchor=None, steps=()):
-    return Template(id="T", name="t", type=type_, enabled=True, snooze_min=5,
+    return Template(id="T", name="t", type=type_, enabled=True, snooze_sec=300,
                     anchor=anchor, steps=list(steps))
 
 

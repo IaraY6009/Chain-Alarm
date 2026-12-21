@@ -27,6 +27,8 @@ import androidx.core.content.ContextCompat
 import com.sst.chainalarm.core.Ring
 import com.sst.chainalarm.core.epoch
 import com.sst.chainalarm.core.fromEpoch
+import com.sst.chainalarm.core.SNOOZE_MAX_SEC
+import com.sst.chainalarm.core.SNOOZE_MIN_SEC
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Objects
@@ -43,7 +45,7 @@ class RingService : Service() {
         private const val EX_TIME = "time"
         private const val EX_TID = "tid"
         private const val EX_INDEX = "index"
-        private const val EX_MIN = "minutes"
+        private const val EX_SEC = "seconds"
 
         /** 응답이 없으면 이 시간 뒤 소리/진동만 끈다(알림과 응답 화면은 남음). */
         private const val SILENCE_AFTER_MS = 10 * 60_000L
@@ -66,14 +68,14 @@ class RingService : Service() {
         private fun Intent.putRing(r: Ring) = putExtra(EX_TIME, epoch(r.time)).putExtra(EX_TID, r.templateId).putExtra(EX_INDEX, r.index)
 
         /** 특정 알람에 대한 완료/미루기 요청(알림 버튼용). */
-        fun actionIntent(ctx: Context, action: String, ring: Ring, minutes: Int): PendingIntent = PendingIntent.getService(
+        fun actionIntent(ctx: Context, action: String, ring: Ring, seconds: Int): PendingIntent = PendingIntent.getService(
             ctx, Objects.hash(action, ring.templateId, ring.index, ring.time),
-            Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_MIN, minutes),
+            Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_SEC, seconds),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        fun respond(ctx: Context, action: String, ring: Ring, minutes: Int = 0) {
-            ctx.startService(Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_MIN, minutes))
+        fun respond(ctx: Context, action: String, ring: Ring, seconds: Int = 0) {
+            ctx.startService(Intent(ctx, RingService::class.java).setAction(action).putRing(ring).putExtra(EX_SEC, seconds))
         }
     }
 
@@ -109,9 +111,11 @@ class RingService : Service() {
         when (intent?.action) {
             ACT_DONE -> intent.let(::ringFrom)?.let { r -> Repo.use(this) { _, e -> e.complete(r) } }
             ACT_SNOOZE -> intent.let(::ringFrom)?.let { r ->
-                val m = intent.getIntExtra(EX_MIN, 0)
+                val sec = intent.getIntExtra(EX_SEC, 0)
                 Repo.use(this) { s, e ->
-                    if (e.pending().contains(r)) e.snooze(r, if (m in 1..30) m else (s.get(r.templateId)?.snoozeMin ?: 5))
+                    if (e.pending().contains(r)) {
+                        e.snooze(r, if (sec in SNOOZE_MIN_SEC..SNOOZE_MAX_SEC) sec else (s.get(r.templateId)?.snoozeSec ?: 300))
+                    }
                 }
             }
         }

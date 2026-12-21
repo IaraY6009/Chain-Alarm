@@ -1,10 +1,11 @@
 """입력 해석과 표시용 문자열(화면과 무관, 콘솔/GUI 공용)."""
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime
 
-from .model import MAX_OFFSET_SEC, Template
+from .model import MAX_OFFSET_SEC, SNOOZE_ERROR, SNOOZE_MAX_SEC, SNOOZE_MIN_SEC, Template
 
 DAY_NAMES = "월화수목금토일"
 # ---------- 입력 해석 ----------
@@ -65,6 +66,58 @@ def format_duration(sec: int) -> str:
     m, s = divmod(rem, 60)
     parts = [f"{h}시간" if h else "", f"{m}분" if m else "", f"{s}초" if s else ""]
     return " ".join(p for p in parts if p) or "0초"
+
+
+def format_snooze(sec: int) -> str:
+    """미루기 시간 표시: '5분', '1분 30초'."""
+    m, s = divmod(sec, 60)
+    return f"{m}분" + (f" {s}초" if s else "")
+
+
+def parse_snooze(min_text: str, sec_text: str) -> int:
+    """분·초 입력 칸 -> 초. 빈 칸은 0."""
+    vals = []
+    for t in (min_text, sec_text):
+        t = (t or "").strip()
+        if t and not t.isdigit():
+            raise ValueError("분과 초는 숫자로 입력해 주세요.")
+        vals.append(int(t) if t else 0)
+    m, s = vals
+    if s > 59:
+        raise ValueError("초는 0~59 사이여야 합니다.")
+    total = m * 60 + s
+    if not SNOOZE_MIN_SEC <= total <= SNOOZE_MAX_SEC:
+        raise ValueError(SNOOZE_ERROR)
+    return total
+
+
+def ampm(hour: int, minute: int) -> tuple[str, str]:
+    """(오전/오후, '7:30'). 0시는 오전 12시, 12시는 오후 12시."""
+    h = hour % 12 or 12
+    return ("오전" if hour < 12 else "오후"), f"{h}:{minute:02d}"
+
+
+def format_when(t: datetime) -> str:
+    """'12월 22일 (화) 오전 7:30'."""
+    a, hm = ampm(t.hour, t.minute)
+    return f"{t.month}월 {t.day}일 ({DAY_NAMES[t.weekday()]}) {a} {hm}"
+
+
+def remaining_text(now: datetime, when: datetime | None) -> str:
+    """머리말 문구: '3시간 12분 후에 알람'. 분은 올림, 1일 이상이면 분은 뺀다."""
+    if when is None:
+        return "켜진 알람이 없습니다"
+    sec = (when - now).total_seconds()
+    if sec < 60:
+        return "1분 이내에 알람"
+    total = math.ceil(sec / 60)
+    d, rem = divmod(total, 1440)
+    h, m = divmod(rem, 60)
+    if d:
+        parts = [f"{d}일", f"{h}시간" if h else ""]
+    else:
+        parts = [f"{h}시간" if h else "", f"{m}분" if m else ""]
+    return " ".join(x for x in parts if x) + " 후에 알람"
 
 
 def format_time(t: datetime) -> str:

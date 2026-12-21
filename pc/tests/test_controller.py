@@ -29,7 +29,7 @@ class ControllerTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self._tmp.name))
         self.store.load()
-        self.store.add(Template(id="t", name="약", type="static", enabled=True, snooze_min=7,
+        self.store.add(Template(id="t", name="약", type="static", enabled=True, snooze_sec=420,
                                 anchor=Anchor([], 8, 0, True, "아침")))
         self.store.save()
         self.notified = 0
@@ -49,7 +49,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.c.current(), r)
         self.assertGreaterEqual(self.notified, 1)
         self.assertEqual(self.player.calls, ["play"])
-        self.assertEqual(self.c.label(r), ("약", "아침", None, 7))
+        self.assertEqual(self.c.label(r), ("약", "아침", None, 420))
 
     def test_second_ring_queued_and_sound_stops_after_last(self):
         r1 = Ring(datetime(2026, 12, 21, 8), "t", 0)
@@ -61,7 +61,7 @@ class ControllerTest(unittest.TestCase):
             self.c.complete(r1)
             self.assertEqual(self.c.current(), r2)
             self.assertNotIn("stop", self.player.calls)
-            self.c.snooze(r2, 5)
+            self.c.snooze(r2, 300)
         self.assertIsNone(self.c.current())
         self.assertEqual(self.player.calls[-1], "stop")
 

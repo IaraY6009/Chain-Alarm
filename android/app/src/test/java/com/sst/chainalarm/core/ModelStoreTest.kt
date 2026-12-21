@@ -11,7 +11,7 @@ class ModelStoreTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private fun sample(type: String = "static_chain") = Template(
-        id = newId(), name = "t", type = type, enabled = true, snoozeMin = 5,
+        id = newId(), name = "t", type = type, enabled = true, snoozeSec = 300,
         anchor = if (type == "dynamic_chain") null else Anchor(listOf(0, 2), 8, 0, true, "a", null),
         steps = if (type == "static") emptyList() else listOf(Step("s1", 600, "x.wav", true), Step("s2", 300, null, false)),
     )
@@ -26,8 +26,11 @@ class ModelStoreTest {
     @Test fun rejectsInvalid() {
         val mutations: List<(JSONObject) -> Unit> = listOf(
             { it.put("type", "weird") },
-            { it.put("snooze_min", 0) },
-            { it.put("snooze_min", 31) },
+            { it.put("snooze_sec", 59) },
+            { it.put("snooze_sec", 1801) },
+            { it.remove("snooze_sec"); it.put("snooze_min", 0) },
+            { it.remove("snooze_sec"); it.put("snooze_min", 31) },
+            { it.put("snooze_sec", 90.0) },
             { it.getJSONObject("anchor").put("hour", 24) },
             { it.getJSONObject("anchor").put("days", org.json.JSONArray(listOf(7))) },
             { it.getJSONArray("steps").getJSONObject(0).put("offset_sec", 0) },
@@ -78,6 +81,43 @@ class ModelStoreTest {
         val t = doc.getJSONArray("templates").getJSONObject(0)
         assertEquals(1800, t.getJSONArray("steps").getJSONObject(0).getInt("offset_sec"))
         assertEquals(5, t.getInt("snooze_min"))
+        assertEquals(300, t.getInt("snooze_sec"))
+    }
+
+    @Test fun snoozeWritesBoth() {
+        val d = sample().copy(snoozeSec = 90).toJson()
+        assertEquals(90, d.getInt("snooze_sec"))
+        assertEquals(1, d.getInt("snooze_min"))
+        assertEquals(30, sample().copy(snoozeSec = 1800).toJson().getInt("snooze_min"))
+    }
+
+    @Test fun snoozeSecWinsOverOldMinutes() {
+        val d = JSONObject(sample().toJson().toString()).put("snooze_sec", 90).put("snooze_min", 10)
+        assertEquals(90, Template.fromJson(d).snoozeSec)
+        d.remove("snooze_sec")
+        assertEquals(600, Template.fromJson(d).snoozeSec) // 이전 버전 파일: 분만 있음
+    }
+
+    @Test fun moveById() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        for (id in listOf("t1", "t2", "t3")) s.add(sample().copy(id = id))
+        s.move("t3", 0)
+        assertEquals(listOf("t3", "t1", "t2"), s.templates.map { it.id })
+        s.move("없음", 0)
+        assertEquals(listOf("t3", "t1", "t2"), s.templates.map { it.id })
+        s.move("t1", 99)
+        assertEquals(listOf("t3", "t2", "t1"), s.templates.map { it.id })
+        s.move("t1", -5)
+        assertEquals(listOf("t1", "t3", "t2"), s.templates.map { it.id })
+    }
+
+    @Test fun exportSelected() {
+        val s = Store(tmp.newFolder()).apply { load() }
+        for (id in listOf("t1", "t2", "t3")) s.add(sample().copy(id = id))
+        fun ids(text: String) = JSONObject(text).getJSONArray("templates").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+        assertEquals(listOf("t2"), ids(s.exportJson(listOf("t2"))))
+        assertEquals(listOf("t1", "t3"), ids(s.exportJson(setOf("t3", "t1")))) // 목록 순서 유지
+        assertEquals(listOf("t1", "t2", "t3"), ids(s.exportJson()))
     }
 
     @Test fun importTwiceGetsNewIds() {
@@ -206,12 +246,13 @@ class ModelStoreTest {
     @Test fun nullOptionalFieldsUseDefaults() {
         val d = JSONObject(sample().toJson().toString())
         d.put("name", JSONObject.NULL).put("enabled", JSONObject.NULL).put("snooze_min", JSONObject.NULL)
+            .put("snooze_sec", JSONObject.NULL)
         d.getJSONObject("anchor").put("days", JSONObject.NULL).put("repeat", JSONObject.NULL).put("label", JSONObject.NULL)
         d.getJSONArray("steps").getJSONObject(0).put("label", JSONObject.NULL).put("enabled", JSONObject.NULL)
         val t = Template.fromJson(d)
         assertEquals(emptyList<Int>(), t.anchor!!.days)
         assertTrue(t.anchor!!.repeat)
-        assertEquals(5, t.snoozeMin)
+        assertEquals(300, t.snoozeSec)
         assertFalse(t.enabled)
         assertTrue(t.steps[0].enabled)
     }

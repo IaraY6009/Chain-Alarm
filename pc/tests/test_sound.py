@@ -3,7 +3,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from chainalarm.sound import add_sound, ensure_default, resolve
+from chainalarm.sound import Preview, add_sound, ensure_default, resolve
 
 
 class SoundTest(unittest.TestCase):
@@ -38,6 +38,37 @@ class SoundTest(unittest.TestCase):
     def test_resolve_rejects_path_escape(self):
         default = ensure_default(self.dir)
         self.assertEqual(resolve(self.dir, "../secret.wav"), default)
+
+
+class PreviewTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+
+        def mci(cmd):
+            self.calls.append(cmd)
+            return "playing" if cmd.startswith("status") else 0
+
+        self.p = Preview(mci=mci)
+
+    def test_play_uses_own_alias_and_stop_closes(self):
+        self.p.play(Path("C:/x/a b.wav"))
+        self.assertEqual(self.p.playing, "a b.wav")
+        self.assertTrue(any("alias chainalarm_preview" in c and '"C:' in c for c in self.calls))
+        self.assertIn("play chainalarm_preview", self.calls)
+        self.p.stop()
+        self.assertIsNone(self.p.playing)
+        self.assertEqual(self.calls[-1], "close chainalarm_preview")
+
+    def test_play_again_closes_previous(self):
+        self.p.play(Path("a.wav"))
+        self.p.play(Path("b.wav"))
+        self.assertEqual(self.calls.count("close chainalarm_preview"), 1)
+        self.assertEqual(self.p.playing, "b.wav")
+
+    def test_is_playing_queries_status(self):
+        self.assertFalse(self.p.is_playing())
+        self.p.play(Path("a.wav"))
+        self.assertTrue(self.p.is_playing())
 
 
 if __name__ == "__main__":

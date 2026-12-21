@@ -8,7 +8,7 @@ from chainalarm.store import Store
 
 
 def sample(name="t"):
-    return Template(id=new_id(), name=name, type="static_chain", enabled=True, snooze_min=5,
+    return Template(id=new_id(), name=name, type="static_chain", enabled=True, snooze_sec=300,
                     anchor=Anchor([], 8, 0, True), steps=[Step("s", 60)])
 
 
@@ -182,6 +182,19 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(s.import_json(out), 2)
         self.assertEqual(len(s.templates), 4)
         self.assertEqual(len({t.id for t in s.templates}), 4)
+
+    def test_export_selected_ids_only(self):
+        s = Store(self.dir)
+        s.load()
+        a, b, c = sample("a"), sample("b"), sample("c")
+        for t in (a, b, c):
+            s.add(t)
+        p = self.dir / "out.json"
+        s.export_json(p, [c.id, a.id])
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual([t["id"] for t in doc["templates"]], [a.id, c.id])  # 목록 순서 유지
+        s.export_json(p)
+        self.assertEqual(len(json.loads(p.read_text(encoding="utf-8"))["templates"]), 3)
 
     def test_import_invalid_adds_nothing(self):
         s = Store(self.dir)

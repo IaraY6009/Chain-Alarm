@@ -28,12 +28,12 @@ class Draft:
     anchor_label: str
     anchor_sound: str | None
     steps: list[StepDraft] = field(default_factory=list)
-    snooze_min: int = 5
+    snooze_sec: int = 300
 
 
 def draft_from(t: Template | None) -> Draft:
     if t is None:
-        return Draft("static_chain", "", 8, 0, [], True, "", None, [], 5)
+        return Draft("static_chain", "", 8, 0, [], True, "", None, [], 300)
     a = t.anchor
     return Draft(
         type=t.type, name=t.name,
@@ -41,7 +41,7 @@ def draft_from(t: Template | None) -> Draft:
         days=list(a.days) if a else [], repeat=a.repeat if a else True,
         anchor_label=a.label if a else "", anchor_sound=a.sound if a else None,
         steps=[StepDraft(s.label, format_duration(s.offset_sec), s.sound, s.enabled) for s in t.steps],
-        snooze_min=t.snooze_min,
+        snooze_sec=t.snooze_sec,
     )
 
 
@@ -60,7 +60,7 @@ def build_template(d: Draft, tid: str) -> Template:
                 raise ValueError(f"{i + first}번째 체인 알람 간격: {e}") from None
             steps.append(Step(s.label.strip(), sec, s.sound, s.enabled))
     t = Template(id=tid, name=d.name.strip() or "이름 없음", type=d.type, enabled=False,
-                 snooze_min=d.snooze_min, anchor=anchor, steps=steps)
+                 snooze_sec=d.snooze_sec, anchor=anchor, steps=steps)
     return Template.from_dict(t.to_dict())  # 모델 규칙으로 최종 검증(범위, 동적 체인 최소 1개 등)
 
 

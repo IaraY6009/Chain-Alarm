@@ -3,4 +3,7 @@
     <style name="Theme.ChainAlarm" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">#FF1F4E79</item>
     </style>
+    <style name="Theme.ChainAlarm.Ring" parent="Theme.ChainAlarm">
+        <item name="android:windowBackground">#FF0E1F3D</item>
+    </style>
 </resources>

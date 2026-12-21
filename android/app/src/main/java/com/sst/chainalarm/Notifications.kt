@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.sst.chainalarm.core.Ring
 import com.sst.chainalarm.core.epoch
+import com.sst.chainalarm.core.formatSnooze
 import java.time.format.DateTimeFormatter
 
 object Notifications {
@@ -32,9 +33,9 @@ object Notifications {
     }
 
     fun labelOf(ctx: Context, ring: Ring): Triple<String, String, Int> = Repo.use(ctx) { s, _ ->
-        val t = s.get(ring.templateId) ?: return@use Triple("(삭제된 템플릿)", "", 5)
+        val t = s.get(ring.templateId) ?: return@use Triple("(삭제된 템플릿)", "", 300)
         val a = t.alarms().getOrNull(ring.index)
-        Triple(t.name, a?.label ?: "", t.snoozeMin)
+        Triple(t.name, a?.label ?: "", t.snoozeSec)
     }
 
     fun ringing(ctx: Context, ring: Ring): Notification {
@@ -56,7 +57,7 @@ object Notifications {
             .setContentIntent(full)
             .setFullScreenIntent(full, true)
             .addAction(0, "완료", RingService.actionIntent(ctx, RingService.ACT_DONE, ring, 0))
-            .addAction(0, "${snooze}분 미루기", RingService.actionIntent(ctx, RingService.ACT_SNOOZE, ring, snooze))
+            .addAction(0, "${formatSnooze(snooze)} 미루기", RingService.actionIntent(ctx, RingService.ACT_SNOOZE, ring, snooze))
             .build()
     }
 
