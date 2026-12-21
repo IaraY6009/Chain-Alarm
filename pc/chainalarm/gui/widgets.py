@@ -1,6 +1,7 @@
 """갤럭시 스타일 화면 부품: 그라데이션 페이지(둥근 카드를 세로로 쌓고 휠로 스크롤), 스위치, 체크, 알약 단추."""
 from __future__ import annotations
 
+import time
 import tkinter as tk
 import weakref
 from typing import Callable
@@ -329,6 +330,8 @@ class PillButton(tk.Canvas):
         super().__init__(parent, height=h, bd=0, highlightthickness=0, bg=bg, cursor="hand2")
         self.text, self.command, self.kind, self.enabled = text, command, kind, True
         self._hover = False
+        self._pressed = False  # 이 단추 위에서 누른 경우에만 뗄 때 실행(다른 곳에서 누르고 여기서 떼면 무시)
+        self._hold_until = 0.0
         f = theme.font(15 if big else 11, bold=True)
         self._font = f
         if width is None:
@@ -338,6 +341,7 @@ class PillButton(tk.Canvas):
         self.bind("<Configure>", lambda _e: self._draw())
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonPress-1>", self._press)
         self.bind("<ButtonRelease-1>", self._release)
         self._draw()
 
@@ -345,8 +349,16 @@ class PillButton(tk.Canvas):
         self._hover = v
         self._draw()
 
+    def hold_clicks(self, sec: float) -> None:
+        """지금부터 sec초 동안 마우스 클릭을 무시한다(창이 포인터 아래 갑자기 뜰 때 잘못 눌림 방지)."""
+        self._hold_until = time.monotonic() + sec
+
+    def _press(self, _e) -> None:
+        self._pressed = time.monotonic() >= self._hold_until
+
     def _release(self, e) -> None:
-        if 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height():
+        pressed, self._pressed = self._pressed, False
+        if pressed and 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height():
             self.invoke()
 
     def _draw(self) -> None:
@@ -395,11 +407,17 @@ class IconButton(tk.Canvas):
         super().__init__(parent, width=d, height=d, bd=0, highlightthickness=0, bg=bg, cursor="hand2")
         self.glyph, self.command, self.fg, self.d = glyph, command, fg, d
         self._font = theme.font(font_size, bold=True)
-        self._hover = False
+        self._hover = self._pressed = False
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
-        self.bind("<ButtonRelease-1>", lambda e: self.invoke() if 0 <= e.x < d and 0 <= e.y < d else None)
+        self.bind("<ButtonPress-1>", lambda _e: setattr(self, "_pressed", True))
+        self.bind("<ButtonRelease-1>", self._release)
         self._draw()
+
+    def _release(self, e) -> None:
+        pressed, self._pressed = self._pressed, False
+        if pressed and 0 <= e.x < self.d and 0 <= e.y < self.d:
+            self.invoke()
 
     def _set_hover(self, v: bool) -> None:
         self._hover = v

@@ -79,6 +79,24 @@ class GuiAppTest(unittest.TestCase):
         self.assertEqual(self.app.ring.state(), "withdrawn")
         self.assertIsNone(self.app.controller.current())
 
+    def test_ring_ignores_clicks_right_after_appearing(self):
+        """알람 창이 마우스 포인터 아래 뜨는 순간의 클릭으로 알람이 끝나면 안 된다."""
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
+        self.root.update()
+        for b in (self.app.ring.complete_btn, self.app.ring.snooze_btn):
+            b.event_generate("<ButtonRelease-1>", x=5, y=5)  # 누르지 않은 떼기
+            b.event_generate("<ButtonPress-1>", x=5, y=5)  # 뜬 직후의 클릭
+            b.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.root.update()
+        self.assertEqual(self.app.ring.state(), "normal")
+        self.assertIsNotNone(self.app.controller.current())
+        b = self.app.ring.complete_btn
+        b.hold_clicks(0)  # 잠시 뒤에는 클릭이 먹는다
+        b.event_generate("<ButtonPress-1>", x=5, y=5)
+        b.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.root.update()
+        self.assertIsNone(self.app.controller.current())
+
     def test_ring_window_close_button_keeps_window(self):
         self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
         self.root.update()

@@ -91,6 +91,38 @@ class WidgetTest(unittest.TestCase):
         b.set_text("저장됨")
         self.assertEqual(b.text, "저장됨")
 
+    def _click(self, w):
+        w.event_generate("<ButtonPress-1>", x=5, y=5)
+        w.event_generate("<ButtonRelease-1>", x=5, y=5)
+
+    def test_buttons_ignore_release_without_press(self):
+        """다른 곳에서 누른 마우스를 단추 위에서 떼면(창이 포인터 아래 새로 뜬 경우 등) 눌리지 않는다."""
+        got = []
+        pill = widgets.PillButton(self.root, "완료", lambda: got.append("pill"))
+        icon = widgets.IconButton(self.root, "+", lambda: got.append("icon"))
+        pill.pack()
+        icon.pack()
+        self.root.update()
+        for w in (pill, icon):
+            w.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.assertEqual(got, [])
+        self._click(pill)
+        self._click(icon)
+        self.assertEqual(got, ["pill", "icon"])
+
+    def test_pill_hold_clicks(self):
+        got = []
+        b = widgets.PillButton(self.root, "완료", lambda: got.append(1))
+        b.pack()
+        self.root.update()
+        b.hold_clicks(10)
+        self._click(b)
+        self.assertEqual(got, [])  # 막아 둔 동안 마우스로는 안 눌린다
+        b.invoke()
+        b.hold_clicks(0)
+        self._click(b)
+        self.assertEqual(got, [1, 1])
+
     def test_segmented(self):
         var = tk.StringVar(master=self.root, value="a")
         s = widgets.Segmented(self.root, [("a", "가"), ("b", "나")], var)

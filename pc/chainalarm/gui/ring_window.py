@@ -34,6 +34,7 @@ def flash(win: tk.Misc) -> None:
 
 class RingWindow(tk.Toplevel):
     never_blocked = True  # 모달 창이 이 창의 입력을 막지 않게 한다(common.modal 참고)
+    CLICK_HOLD = 0.8  # 창이 뜨거나 알람이 바뀐 직후 이 시간(초) 동안의 클릭은 무시(다른 일을 하다 잘못 눌러 끄지 않게)
 
     def __init__(self, parent: tk.Misc, controller: AlarmController, on_change: Callable[[], None]):
         super().__init__(parent)
@@ -85,6 +86,9 @@ class RingWindow(tk.Toplevel):
             self._restore_grab()
             return
         self._release_grab()
+        if r != self.ring or self.state() != "normal":
+            for b in (self.snooze_btn, self.complete_btn):
+                b.hold_clicks(self.CLICK_HOLD)
         if r != self.ring:
             self.ring = r
             name, label, _, snooze = self.controller.label(r)
