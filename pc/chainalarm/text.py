@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from .model import MAX_OFFSET_SEC, Template
+from .model import MAX_OFFSET_SEC, SNOOZE_ERROR, SNOOZE_MAX_SEC, SNOOZE_MIN_SEC, Template
 
 DAY_NAMES = "월화수목금토일"
 # ---------- 입력 해석 ----------
@@ -65,6 +65,29 @@ def format_duration(sec: int) -> str:
     m, s = divmod(rem, 60)
     parts = [f"{h}시간" if h else "", f"{m}분" if m else "", f"{s}초" if s else ""]
     return " ".join(p for p in parts if p) or "0초"
+
+
+def format_snooze(sec: int) -> str:
+    """미루기 시간 표시: '5분', '1분 30초'."""
+    m, s = divmod(sec, 60)
+    return f"{m}분" + (f" {s}초" if s else "")
+
+
+def parse_snooze(min_text: str, sec_text: str) -> int:
+    """분·초 입력 칸 -> 초. 빈 칸은 0."""
+    vals = []
+    for t in (min_text, sec_text):
+        t = (t or "").strip()
+        if t and not t.isdigit():
+            raise ValueError("분과 초는 숫자로 입력해 주세요.")
+        vals.append(int(t) if t else 0)
+    m, s = vals
+    if s > 59:
+        raise ValueError("초는 0~59 사이여야 합니다.")
+    total = m * 60 + s
+    if not SNOOZE_MIN_SEC <= total <= SNOOZE_MAX_SEC:
+        raise ValueError(SNOOZE_ERROR)
+    return total
 
 
 def format_time(t: datetime) -> str:

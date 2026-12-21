@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 TYPES = ("static", "static_chain", "dynamic_chain")
 MAX_OFFSET_SEC = 7 * 86400  # 체인 간격 상한 7일
 TYPE_NAMES = {"static": "일반 알람", "static_chain": "정적 체인", "dynamic_chain": "동적 체인"}
+SNOOZE_MIN_SEC, SNOOZE_MAX_SEC = 60, 1800  # 미루기 1분~30분
+SNOOZE_ERROR = "미루기 시간은 1분~30분 사이여야 합니다."
 
 
 def new_id() -> str:
@@ -95,13 +97,14 @@ class Template:
     name: str
     type: str
     enabled: bool
-    snooze_min: int
+    snooze_sec: int
     anchor: Anchor | None
     steps: list[Step] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "type": self.type, "enabled": self.enabled,
-                "snooze_min": self.snooze_min,
+                "snooze_sec": self.snooze_sec,
+                "snooze_min": max(1, min(30, self.snooze_sec // 60)),  # 이전 버전 호환용
                 "anchor": self.anchor.to_dict() if self.anchor else None,
                 "steps": [s.to_dict() for s in self.steps]}
 
@@ -110,9 +113,14 @@ class Template:
         _req(isinstance(d, dict), "템플릿 형식이 올바르지 않습니다.")
         t = d.get("type")
         _req(t in TYPES, f"알 수 없는 템플릿 종류입니다: {t}")
-        sn = d.get("snooze_min")
-        sn = 5 if sn is None else sn
-        _req(_is_int(sn) and 1 <= sn <= 30, "미루기 시간은 1~30분이어야 합니다.")
+        if d.get("snooze_sec") is not None:
+            sn = d["snooze_sec"]
+            _req(_is_int(sn) and SNOOZE_MIN_SEC <= sn <= SNOOZE_MAX_SEC, SNOOZE_ERROR)
+        else:
+            m = d.get("snooze_min")
+            m = 5 if m is None else m
+            _req(_is_int(m) and 1 <= m <= 30, SNOOZE_ERROR)
+            sn = m * 60
         anchor = Anchor.from_dict(d["anchor"]) if d.get("anchor") is not None else None
         steps_raw = d.get("steps")
         steps_raw = [] if steps_raw is None else steps_raw
@@ -128,7 +136,7 @@ class Template:
         tid = d.get("id") or new_id()
         _req(isinstance(tid, str), "id 형식이 올바르지 않습니다.")
         return cls(id=tid, name=_str(d, "name") or "이름 없음", type=t,
-                   enabled=_bool(d, "enabled", False), snooze_min=sn, anchor=anchor, steps=steps)
+                   enabled=_bool(d, "enabled", False), snooze_sec=sn, anchor=anchor, steps=steps)
 
     def alarms(self) -> list[tuple[int, str, str | None, bool]]:
         """(기준 시각부터 누적 초, 라벨, 알람음, 활성 여부) 목록. 인덱스 = 알람 인덱스."""

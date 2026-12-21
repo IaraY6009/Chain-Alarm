@@ -8,7 +8,7 @@ from chainalarm.gui.editor import EditorDialog
 
 def chain_draft():
     return Draft("static_chain", "출근준비", 7, 30, [0, 1, 2, 3, 4], True, "기상", None,
-                 [StepDraft("씻기", "10분", "bell.wav", True), StepDraft("출발", "1시간 30분", None, False)], 5)
+                 [StepDraft("씻기", "10분", "bell.wav", True), StepDraft("출발", "1시간 30분", None, False)], 300)
 
 
 class EditorTest(unittest.TestCase):
@@ -33,7 +33,7 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(dlg.read_draft(), d)
 
     def test_type_switch_hides_anchor(self):
-        dlg = self.open(Draft("static_chain", "", 8, 0, [], True, "", None, [], 5), is_new=True)
+        dlg = self.open(Draft("static_chain", "", 8, 0, [], True, "", None, [], 300), is_new=True)
         self.assertTrue(dlg.enable_var.get())
         dlg.type_var.set("dynamic_chain")
         self.root.update_idletasks()

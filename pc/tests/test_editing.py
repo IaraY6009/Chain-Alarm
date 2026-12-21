@@ -29,16 +29,16 @@ class EditingTest(unittest.TestCase):
         return t
 
     def once_chain(self):
-        return self.add(Template("c", "체인", "static_chain", False, 5, Anchor([0], 10, 0, False, "시작"),
+        return self.add(Template("c", "체인", "static_chain", False, 300, Anchor([0], 10, 0, False, "시작"),
                                  [Step("둘째", 1800)]))
 
     def test_new_draft_defaults(self):
         d = draft_from(None)
-        self.assertEqual((d.type, d.hour, d.minute, d.days, d.repeat, d.steps, d.snooze_min),
-                         ("static_chain", 8, 0, [], True, [], 5))
+        self.assertEqual((d.type, d.hour, d.minute, d.days, d.repeat, d.steps, d.snooze_sec),
+                         ("static_chain", 8, 0, [], True, [], 300))
 
     def test_draft_roundtrip(self):
-        t = Template("x", "루틴", "static_chain", True, 9, Anchor([0, 2], 7, 15, True, "기상", "a.wav"),
+        t = Template("x", "루틴", "static_chain", True, 540, Anchor([0, 2], 7, 15, True, "기상", "a.wav"),
                      [Step("약", 1800, "b.wav", True), Step("운동", 5400, None, False)])
         d = draft_from(t)
         self.assertEqual(d.steps[1], StepDraft("운동", "1시간 30분", None, False))
@@ -85,7 +85,7 @@ class EditingTest(unittest.TestCase):
         self.assertEqual(self.store.state["bases"]["c"], D(2026, 12, 21, 11).timestamp())
 
     def test_once_to_repeat_next_ring(self):
-        self.add(Template("o", "o", "static", False, 5, Anchor([0], 8, 0, False), []))
+        self.add(Template("o", "o", "static", False, 300, Anchor([0], 8, 0, False), []))
         self.eng.set_enabled("o", True)  # 다음 주 월 08:00
         d = draft_from(self.store.get("o"))
         d.days, d.hour, d.minute, d.repeat = [], 7, 0, True
@@ -136,11 +136,11 @@ class EditingTest(unittest.TestCase):
         self.assertTrue(default_enable("static_chain"))
 
     def test_schedule_changed(self):
-        t = Template("x", "x", "static", True, 5, Anchor([0], 8, 0, True, "a", None), [])
-        same = Template("x", "y", "static", True, 9, Anchor([0], 8, 0, True, "b", "s.wav"), [])
+        t = Template("x", "x", "static", True, 300, Anchor([0], 8, 0, True, "a", None), [])
+        same = Template("x", "y", "static", True, 540, Anchor([0], 8, 0, True, "b", "s.wav"), [])
         self.assertFalse(schedule_changed(t, same))
-        self.assertTrue(schedule_changed(t, Template("x", "x", "static", True, 5, Anchor([1], 8, 0, True), [])))
-        self.assertTrue(schedule_changed(t, Template("x", "x", "static_chain", True, 5, Anchor([0], 8, 0, True),
+        self.assertTrue(schedule_changed(t, Template("x", "x", "static", True, 300, Anchor([1], 8, 0, True), [])))
+        self.assertTrue(schedule_changed(t, Template("x", "x", "static_chain", True, 300, Anchor([0], 8, 0, True),
                                                      [Step("a", 60)])))
 
 

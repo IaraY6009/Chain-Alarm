@@ -30,9 +30,9 @@ class GuiAppTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self._tmp.name))
         self.store.load()
-        self.static = Template("s1", "출근준비", "static_chain", False, 5,
+        self.static = Template("s1", "출근준비", "static_chain", False, 300,
                                Anchor([0, 1, 2, 3, 4], 7, 30, True, "기상"), [Step("출발", 1800)])
-        self.dyn = Template("d1", "라면", "dynamic_chain", False, 3, None, [Step("불 끄기", 180)])
+        self.dyn = Template("d1", "라면", "dynamic_chain", False, 180, None, [Step("불 끄기", 180)])
         self.store.add(self.static)
         self.store.add(self.dyn)
         self.store.save()

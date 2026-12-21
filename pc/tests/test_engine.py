@@ -26,13 +26,13 @@ class EngineTest(unittest.TestCase):
         return self.eng.tick()
 
     def dynamic(self):
-        t = Template(id="dyn", name="d", type="dynamic_chain", enabled=False, snooze_min=5,
+        t = Template(id="dyn", name="d", type="dynamic_chain", enabled=False, snooze_sec=300,
                      anchor=None, steps=[Step("a", 60), Step("b", 60)])
         self.store.add(t)
         return t
 
     def daily(self, h=10, m=1):
-        t = Template(id="day", name="s", type="static", enabled=True, snooze_min=5,
+        t = Template(id="day", name="s", type="static", enabled=True, snooze_sec=300,
                      anchor=Anchor([], h, m, True))
         self.store.add(t)
         return t
@@ -60,7 +60,7 @@ class EngineTest(unittest.TestCase):
         self.eng.set_enabled("dyn", True)
         self.eng.tick()
         self.at(seconds=60)
-        self.eng.snooze(self.rung[0], 5)
+        self.eng.snooze(self.rung[0], 300)
         self.at(seconds=120)
         self.assertEqual([r.index for r in self.rung], [0, 1])  # 체인 시각은 그대로
         self.at(seconds=360)
@@ -68,11 +68,20 @@ class EngineTest(unittest.TestCase):
         self.at(seconds=420)
         self.assertEqual(len(self.rung), 3)
 
+    def test_snooze_seconds(self):
+        self.dynamic()
+        self.eng.set_enabled("dyn", True)
+        self.eng.tick()
+        self.at(seconds=60)
+        self.eng.snooze(self.rung[0], 90)
+        due = self.store.state["snoozes"][0]["due"]
+        self.assertEqual(due - self.now.timestamp(), 90)
+
     def test_snooze_range(self):
         self.daily()
         self.eng.tick()
         self.at(minutes=1)
-        for bad in (0, 31):
+        for bad in (59, 1801, 300.0):
             with self.assertRaises(ValueError):
                 self.eng.snooze(self.rung[0], bad)
 
@@ -178,7 +187,7 @@ class EngineTest(unittest.TestCase):
         self.assertFalse((Path(self._tmp.name) / "state.json").exists())
 
     def test_enabling_repeat_chain_midcycle_skips_current_cycle(self):
-        t = Template(id="c", name="c", type="static_chain", enabled=False, snooze_min=5,
+        t = Template(id="c", name="c", type="static_chain", enabled=False, snooze_sec=300,
                      anchor=Anchor([], 10, 0, True), steps=[Step("b", 1800)])
         self.store.add(t)
         self.now = D(2026, 12, 21, 10, 10)
@@ -195,7 +204,7 @@ class EngineTest(unittest.TestCase):
         self.at(minutes=1)
         r = self.rung[0]
         self.eng.set_enabled("day", False)
-        self.eng.snooze(r, 5)
+        self.eng.snooze(r, 300)
         self.assertEqual(self.store.state["snoozes"], [])
         self.assertEqual(self.store.state["pending"], [])
 
@@ -204,7 +213,7 @@ class EngineTest(unittest.TestCase):
         self.eng.set_enabled("dyn", True)
         self.eng.tick()
         self.at(seconds=60)
-        self.eng.snooze(self.rung[0], 5)
+        self.eng.snooze(self.rung[0], 300)
         self.eng.set_enabled("dyn", False)
         self.assertEqual(self.store.state["snoozes"], [])
 

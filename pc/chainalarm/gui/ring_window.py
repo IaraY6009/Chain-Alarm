@@ -81,7 +81,7 @@ class RingWindow(tk.Toplevel):
             self.time_label.config(text=r.when.strftime("%H:%M"))
             self.name_label.config(text=f"[{name}]")
             self.label_label.config(text=label)
-            self.snooze_var.set(str(snooze))
+            self.snooze_var.set(str(snooze // 60))
             self.hint_label.config(text="")
         more = self.controller.pending_count() - 1
         self.pending_label.config(text=f"대기 중인 알람 {more}개 더" if more > 0 else "")
@@ -125,7 +125,7 @@ class RingWindow(tk.Toplevel):
             return self._after_answer()
         try:
             minutes = int(self.snooze_var.get().strip())
-            self.controller.snooze(self.ring, minutes)
+            self.controller.snooze(self.ring, minutes * 60)
         except ValueError:
             self.hint_label.config(text="미루기 시간은 1~30분이어야 합니다.")
             return

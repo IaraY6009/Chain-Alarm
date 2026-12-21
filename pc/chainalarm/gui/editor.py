@@ -151,7 +151,7 @@ class EditorDialog(tk.Toplevel):
             ttk.Button(sb, text=text, command=cmd, width=8).pack(side="left", padx=(0, 4))
 
         # 미루기, 바로 켜기
-        self.snooze_var = tk.StringVar(value=str(draft.snooze_min))
+        self.snooze_var = tk.StringVar(value=str(draft.snooze_sec // 60))
         sf = ttk.Frame(body)
         sf.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
         ttk.Label(sf, text="미루기 기본 시간").pack(side="left")
@@ -265,7 +265,7 @@ class EditorDialog(tk.Toplevel):
             anchor_label=self.anchor_label_var.get(),
             anchor_sound=display_to_sound(self.anchor_sound_var.get()),
             steps=[replace(s) for s in self.steps],
-            snooze_min=_int_field(self.snooze_var.get(), 1, 30, "미루기 시간"),
+            snooze_sec=_int_field(self.snooze_var.get(), 1, 30, "미루기 시간") * 60,
         )
 
     def set_error(self, msg: str) -> None:

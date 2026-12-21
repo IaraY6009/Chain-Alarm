@@ -8,7 +8,7 @@ from chainalarm.store import Store
 
 
 def sample(name="t"):
-    return Template(id=new_id(), name=name, type="static_chain", enabled=True, snooze_min=5,
+    return Template(id=new_id(), name=name, type="static_chain", enabled=True, snooze_sec=300,
                     anchor=Anchor([], 8, 0, True), steps=[Step("s", 60)])
 
 

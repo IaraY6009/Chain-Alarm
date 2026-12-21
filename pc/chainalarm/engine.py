@@ -6,6 +6,7 @@ import traceback
 from datetime import datetime, timedelta
 from typing import Callable
 
+from .model import SNOOZE_ERROR, SNOOZE_MAX_SEC, SNOOZE_MIN_SEC
 from .schedule import Ring, chain_end, chain_length, first_occurrence_after, rings_between, uses_base
 from .store import Store
 
@@ -166,14 +167,15 @@ class Engine:
             self._save(data=True)
         self.wake()
 
-    def snooze(self, ring: Ring, minutes: int) -> None:
-        if not (isinstance(minutes, int) and 1 <= minutes <= 30):
-            raise ValueError("미루기 시간은 1~30분이어야 합니다.")
+    def snooze(self, ring: Ring, seconds: int) -> None:
+        if not (isinstance(seconds, int) and not isinstance(seconds, bool)
+                and SNOOZE_MIN_SEC <= seconds <= SNOOZE_MAX_SEC):
+            raise ValueError(SNOOZE_ERROR)
         with self.store.lock:
             if not self._unpend(ring):
                 return  # 이미 처리했거나 템플릿을 꺼서 대기 목록에 없음
             now = self.clock()
-            due = now + timedelta(minutes=minutes)
+            due = now + timedelta(seconds=seconds)
             self.store.state["snoozes"].append(
                 {"template_id": ring.template_id, "index": ring.index, "due": due.timestamp()})
             self.store.add_log(ring.template_id, ring.index, "snooze", now.timestamp())

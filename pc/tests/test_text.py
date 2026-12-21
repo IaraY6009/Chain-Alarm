@@ -1,7 +1,22 @@
 import unittest
 
 from chainalarm.model import Anchor, Step, Template
-from chainalarm.text import describe_start, format_days, format_duration, parse_days, parse_duration, parse_int
+from chainalarm.text import (describe_start, format_days, format_duration, format_snooze, parse_days, parse_duration,
+                             parse_int, parse_snooze)
+
+
+class SnoozeTextTest(unittest.TestCase):
+    def test_format_snooze(self):
+        self.assertEqual([format_snooze(s) for s in (300, 90, 60, 1800, 75)],
+                         ["5분", "1분 30초", "1분", "30분", "1분 15초"])
+
+    def test_parse_snooze(self):
+        self.assertEqual(parse_snooze("1", "30"), 90)
+        self.assertEqual(parse_snooze(" 5 ", ""), 300)
+        for m, s, msg in (("a", "0", "숫자"), ("1", "60", "0~59"), ("0", "30", "1분~30분"), ("30", "1", "1분~30분"),
+                          ("", "", "1분~30분"), ("-1", "0", "숫자")):
+            with self.subTest(m=m, s=s), self.assertRaisesRegex(ValueError, msg):
+                parse_snooze(m, s)
 
 
 class ParseTest(unittest.TestCase):
@@ -40,7 +55,7 @@ class ParseTest(unittest.TestCase):
 
     def test_describe_start(self):
         def t(days, h, m, repeat=True, type_="static"):
-            return Template("x", "x", type_, False, 5, Anchor(days, h, m, repeat), [])
+            return Template("x", "x", type_, False, 300, Anchor(days, h, m, repeat), [])
         self.assertEqual(describe_start(t([0, 1, 2, 3, 4], 7, 30)), "평일 07:30")
         self.assertEqual(describe_start(t([], 8, 0, repeat=False)), "매일 08:00 (1회)")
         self.assertEqual(describe_start(t([0, 2, 4], 9, 5)), "월수금 09:05")
