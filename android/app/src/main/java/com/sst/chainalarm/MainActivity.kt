@@ -116,10 +116,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** 화면 상태: 목록 / 편집(null = 새 템플릿). */
+/** 화면 상태: 목록 / 편집(null = 새 템플릿) / 알람음 관리. */
 sealed interface Screen {
     data object Home : Screen
     data class Edit(val template: Template?) : Screen
+    data object Sounds : Screen
 }
 
 @Composable
@@ -129,12 +130,13 @@ fun App() {
     when (val s = screen) {
         Screen.Home -> ListScreen(
             onEdit = { screen = Screen.Edit(it) }, onCreate = { screen = Screen.Edit(null) },
-            onSounds = {}, onTutorial = {},
+            onSounds = { screen = Screen.Sounds }, onTutorial = {},
         )
         is Screen.Edit -> {
             BackHandler { home() }
             Editor(initial = s.template, onDone = home)
         }
+        Screen.Sounds -> SoundScreen(SoundMode.Manage, onBack = home)
     }
 }
 
