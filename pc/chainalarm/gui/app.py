@@ -354,9 +354,9 @@ class _ScreenSounds:
     def display(self, name: str | None) -> str:
         return sound_display(name)
 
-    def pick(self, parent: tk.Misc, selected: str | None, on_pick) -> None:
+    def pick(self, parent: tk.Misc, selected: str | None, on_pick, on_renamed=None) -> None:
         SoundScreen(parent, self.app.store, self.app.preview, mode="pick", selected=selected, on_pick=on_pick,
-                    on_change=self.app.data_changed)
+                    on_change=self.app.data_changed, on_renamed=on_renamed)
 
 
 def _error_box(text: str) -> None:

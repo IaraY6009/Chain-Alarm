@@ -48,11 +48,12 @@ class SoundScreenTest(unittest.TestCase):
         gc.collect()
         self._tmp.cleanup()
 
-    def open(self, mode="manage", confirm=lambda *a: True, ask_name=lambda *a: None):
+    def open(self, mode="manage", confirm=lambda *a: True, ask_name=lambda *a: None, on_renamed=None):
         def changed():
             self.changed += 1
         scr = SoundScreen(self.root, self.store, self.preview, mode=mode, selected="a.wav",
-                          on_pick=self.picked.append, on_change=changed, confirm=confirm, ask_name=ask_name)
+                          on_pick=self.picked.append, on_change=changed, confirm=confirm, ask_name=ask_name,
+                          on_renamed=on_renamed)
         self.root.update_idletasks()
         return scr
 
@@ -69,6 +70,21 @@ class SoundScreenTest(unittest.TestCase):
         scr = self.open("pick")
         scr.choose(None)
         self.assertEqual(self.picked, [None])
+
+    def test_rename_and_delete_report_on_renamed(self):
+        seen = []
+        scr = self.open("pick", on_renamed=lambda old, new: seen.append((old, new)))
+        scr.do_rename("a.wav", "x")
+        scr.do_delete("x.wav")
+        self.assertEqual(seen, [("a.wav", "x.wav"), ("x.wav", None)])
+
+    def test_cancel_stops_preview(self):
+        scr = self.open("pick")
+        scr.toggle_preview("a.wav")
+        self.assertTrue(self.preview.is_playing())
+        scr.destroy()  # 고르기 모드의 [취소] 단추가 부르는 것
+        self.assertFalse(self.preview.is_playing())
+        self.assertIsNone(scr._poll)
 
     def test_rename_and_delete_via_screen(self):
         scr = self.open()

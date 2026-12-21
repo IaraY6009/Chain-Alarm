@@ -15,7 +15,8 @@ from .snooze_dialog import SnoozeDialog
 class SoundsAccess(Protocol):
     def display(self, name: str | None) -> str: ...
 
-    def pick(self, parent: tk.Misc, selected: str | None, on_pick: Callable[[str | None], None]) -> None: ...
+    def pick(self, parent: tk.Misc, selected: str | None, on_pick: Callable[[str | None], None],
+             on_renamed: Callable[[str, str | None], None] | None = None) -> None: ...
 
 
 class StepDialog(widgets.DialogBase):
@@ -23,9 +24,10 @@ class StepDialog(widgets.DialogBase):
 
     def __init__(self, parent: tk.Misc, step: StepDraft, sounds: SoundsAccess,
                  on_ok: Callable[[StepDraft], None], title: str,
-                 on_move: Callable[[int], None] | None = None, on_delete: Callable[[], None] | None = None):
+                 on_move: Callable[[int], None] | None = None, on_delete: Callable[[], None] | None = None,
+                 on_renamed: Callable[[str, str | None], None] | None = None):
         super().__init__(parent, title, 420, 520)
-        self.step, self.on_ok, self.sounds = step, on_ok, sounds
+        self.step, self.on_ok, self.sounds, self.on_renamed = step, on_ok, sounds, on_renamed
         self.sound = step.sound
         p = self.page
         p.add_text(title, 15, bold=True)
@@ -61,7 +63,15 @@ class StepDialog(widgets.DialogBase):
         def done(name: str | None) -> None:
             self.sound = name
             self._show_sound()
-        self.sounds.pick(self, self.sound, done)
+        self.sounds.pick(self, self.sound, done, self.sound_renamed)
+
+    def sound_renamed(self, old: str, new: str | None) -> None:
+        """알람음 화면에서 이름을 바꾸거나 지우면 이 창과 편집 창의 저장 전 내용도 따라간다."""
+        if self.sound == old:
+            self.sound = new
+            self._show_sound()
+        if self.on_renamed:
+            self.on_renamed(old, new)
 
     def _show_sound(self) -> None:
         self.sound_label.config(text=self.sounds.display(self.sound) + " ›")
@@ -205,7 +215,20 @@ class EditorDialog(widgets.DialogBase):
         def done(name: str | None) -> None:
             self.anchor_sound = name
             self._show_sound()
-        self.sounds.pick(self, self.anchor_sound, done)
+        self.sounds.pick(self, self.anchor_sound, done, self.sound_renamed)
+
+    def sound_renamed(self, old: str, new: str | None) -> None:
+        """알람음 화면에서 이름을 바꾸거나 지우면 저장 전 내용도 따라가게 한다(저장할 때 옛 이름으로 되돌리지 않게)."""
+        if self.anchor_sound == old:
+            self.anchor_sound = new
+            self._show_sound()
+        changed = False
+        for i, s in enumerate(self.steps):
+            if s.sound == old:
+                self.steps[i] = replace(s, sound=new)
+                changed = True
+        if changed:
+            self._refresh_steps()
 
     def _show_sound(self) -> None:
         self.sound_label.config(text=self.sounds.display(self.anchor_sound) + " ›")
@@ -256,7 +279,7 @@ class EditorDialog(widgets.DialogBase):
         def ok(s: StepDraft) -> None:
             self.steps.append(s)
             self._refresh_steps()
-        StepDialog(self, StepDraft("", ""), self.sounds, ok, "체인 알람 추가")
+        StepDialog(self, StepDraft("", ""), self.sounds, ok, "체인 알람 추가", on_renamed=self.sound_renamed)
 
     def edit_step(self, i: int) -> None:
         def ok(s: StepDraft) -> None:
@@ -267,7 +290,7 @@ class EditorDialog(widgets.DialogBase):
             del self.steps[i]
             self._refresh_steps()
         StepDialog(self, self.steps[i], self.sounds, ok, "체인 알람 수정",
-                   on_move=lambda d: self.move_step(i, d), on_delete=delete)
+                   on_move=lambda d: self.move_step(i, d), on_delete=delete, on_renamed=self.sound_renamed)
 
     def move_step(self, i: int, delta: int) -> None:
         j = i + delta

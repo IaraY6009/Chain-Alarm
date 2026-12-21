@@ -111,8 +111,9 @@ class MainWindow:
         self._ids: tuple[str, ...] | None = None
         self.rows: dict[str, Row] = {}
         root.title("Chain Alarm")
-        root.geometry(f"{theme.px(root, 460)}x{theme.px(root, 760)}")
-        root.minsize(theme.px(root, 380), theme.px(root, 520))
+        w, h = theme.fit(root, 460, 760)
+        root.geometry(f"{w}x{h}")
+        root.minsize(min(theme.px(root, 380), w), min(theme.px(root, 520), h))
 
         p = self.page = widgets.Page(root)
         p.pack(fill="both", expand=True)

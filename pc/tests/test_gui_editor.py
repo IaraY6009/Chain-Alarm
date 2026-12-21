@@ -18,8 +18,8 @@ class FakeSounds:
     def display(self, name):
         return name or "기본 알람음"
 
-    def pick(self, parent, selected, on_pick):
-        self.selected, self.on_pick = selected, on_pick
+    def pick(self, parent, selected, on_pick, on_renamed=None):
+        self.selected, self.on_pick, self.on_renamed = selected, on_pick, on_renamed
 
 
 class EditorTest(unittest.TestCase):
@@ -38,6 +38,45 @@ class EditorTest(unittest.TestCase):
         dlg = EditorDialog(self.root, draft, self.sounds, is_new, on_save or (lambda d, e: self.saved.append((d, e))))
         self.root.update_idletasks()
         return dlg
+
+    def test_sound_renamed_in_picker_updates_draft(self):
+        d = chain_draft()
+        d.anchor_sound = "bell.wav"
+        dlg = self.open(d)
+        dlg.pick_anchor_sound()
+        self.sounds.on_renamed("bell.wav", "ring.wav")
+        got = dlg.read_draft()
+        self.assertEqual(got.anchor_sound, "ring.wav")
+        self.assertEqual([s.sound for s in got.steps], ["ring.wav", None])
+        self.sounds.on_renamed("ring.wav", None)
+        got = dlg.read_draft()
+        self.assertIsNone(got.anchor_sound)
+        self.assertEqual([s.sound for s in got.steps], [None, None])
+
+    def test_sound_renamed_from_step_dialog_updates_editor_and_step(self):
+        dlg = self.open(chain_draft())
+        dlg.edit_step(0)
+        self.root.update_idletasks()
+        step = next(w for w in dlg.winfo_children() if isinstance(w, StepDialog))
+        step._pick()
+        self.sounds.on_renamed("bell.wav", "ring.wav")
+        self.assertEqual(step.sound, "ring.wav")
+        self.assertEqual(dlg.read_draft().steps[0].sound, "ring.wav")
+        step.ok()
+        self.assertEqual(dlg.read_draft().steps[0].sound, "ring.wav")
+
+    def test_editor_fits_screen_at_high_dpi(self):
+        old = self.root.tk.call("tk", "scaling")
+        self.root.tk.call("tk", "scaling", 4.0)  # 300%: 편집 창(780) 요청 높이가 화면보다 크다
+        try:  # tk scaling은 같은 프로세스의 다음 Tk 창에도 남으므로 꼭 되돌린다
+            dlg = self.open(chain_draft())
+            self.root.update()
+            sh = dlg.winfo_screenheight()
+            self.assertGreater(780 * 3, sh)
+            self.assertGreaterEqual(dlg.winfo_rooty(), 0)
+            self.assertLessEqual(dlg.winfo_rooty() + dlg.winfo_height(), sh)
+        finally:
+            self.root.tk.call("tk", "scaling", old)
 
     def test_read_draft_roundtrip(self):
         d = chain_draft()

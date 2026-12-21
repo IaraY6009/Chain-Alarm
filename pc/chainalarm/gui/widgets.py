@@ -559,8 +559,9 @@ class DialogBase(tk.Toplevel):
         super().__init__(parent)
         self.withdraw()
         self.title(title)
-        self.geometry(f"{px(self, width)}x{px(self, height)}")
-        self.minsize(px(self, 340), px(self, 300))
+        self.size = theme.fit(self, width, height)
+        self.geometry(f"{self.size[0]}x{self.size[1]}")
+        self.minsize(min(px(self, 340), self.size[0]), min(px(self, 300), self.size[1]))
         self.bottom = tk.Frame(self, bg=theme.BG_BOTTOM)
         self.bottom.pack(side="bottom", fill="x")
         self.page = Page(self)
@@ -578,7 +579,7 @@ class DialogBase(tk.Toplevel):
 
     def finish_open(self, parent: tk.Misc) -> None:
         from .common import center, modal
-        center(self, parent)
+        center(self, parent, self.size)
         self.deiconify()
         modal(self, parent)
 

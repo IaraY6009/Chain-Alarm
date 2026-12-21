@@ -22,10 +22,12 @@ class SoundScreen(widgets.DialogBase):
     def __init__(self, parent: tk.Misc, store: Store, preview, mode: str = "manage", selected: str | None = None,
                  on_pick: Callable[[str | None], None] | None = None, on_change: Callable[[], None] | None = None,
                  confirm: Callable[[str, str], bool] | None = None,
-                 ask_name: Callable[[str, str], str | None] | None = None):
+                 ask_name: Callable[[str, str], str | None] | None = None,
+                 on_renamed: Callable[[str, str | None], None] | None = None):
         super().__init__(parent, "알람음", 440, 640)
         self.store, self.preview, self.mode = store, preview, mode
         self.selected, self.on_pick, self.on_change = selected, on_pick, on_change
+        self.on_renamed = on_renamed  # (옛 이름, 새 이름 또는 삭제면 None): 저장 안 한 편집 내용도 따라가게
         self.confirm = confirm or (lambda title, text: messagebox.askyesno(title, text, parent=self))
         self.ask_name = ask_name or (lambda title, initial: simpledialog.askstring(
             title, "새 이름(확장자 제외):", initialvalue=initial, parent=self))
@@ -126,11 +128,15 @@ class SoundScreen(widgets.DialogBase):
             self.on_pick(name)
 
     def close(self) -> None:
+        self.destroy()
+
+    def destroy(self) -> None:
+        """어떤 길로 닫혀도(X, Esc, 취소, 선택) 미리 듣기를 멈춘다."""
         self.preview.stop()
         if self._poll is not None:
             self.after_cancel(self._poll)
             self._poll = None
-        self.destroy()
+        super().destroy()
 
     # ---- 미리 듣기 ----
 
@@ -180,6 +186,8 @@ class SoundScreen(widgets.DialogBase):
         if self.selected == name:
             self.selected = new
         self.set_error("")
+        if self.on_renamed:
+            self.on_renamed(name, new)
         self._changed()
 
     def do_delete_ask(self, name: str) -> None:
@@ -200,6 +208,8 @@ class SoundScreen(widgets.DialogBase):
         if self.selected == name:
             self.selected = None
         self.set_error("")
+        if self.on_renamed:
+            self.on_renamed(name, None)
         self._changed()
 
     def move(self, name: str, delta: int) -> None:

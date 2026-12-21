@@ -52,6 +52,12 @@ def px(widget: tk.Misc, n: float) -> int:
     return int(round(n * scale(widget)))
 
 
+def fit(widget: tk.Misc, w: float, h: float) -> tuple[int, int]:
+    """배율을 곱한 창 크기를 화면(작업 표시줄·제목 표시줄 몫을 뺀 높이) 안으로 줄인다."""
+    sw, sh = widget.winfo_screenwidth(), widget.winfo_screenheight()
+    return min(px(widget, w), sw - px(widget, 16)), min(px(widget, h), sh - px(widget, 96))
+
+
 # ---------- 색 ----------
 
 def _rgb(c: str) -> tuple[int, int, int]:
