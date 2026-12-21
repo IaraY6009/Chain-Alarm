@@ -3,7 +3,7 @@ import tkinter as tk
 import unittest
 
 from chainalarm.editing import Draft, StepDraft
-from chainalarm.gui.editor import EditorDialog
+from chainalarm.gui.editor import EditorDialog, StepDialog
 
 
 def chain_draft():
@@ -11,11 +11,23 @@ def chain_draft():
                  [StepDraft("씻기", "10분", "bell.wav", True), StepDraft("출발", "1시간 30분", None, False)], 300)
 
 
+class FakeSounds:
+    def __init__(self):
+        self.on_pick = None
+
+    def display(self, name):
+        return name or "기본 알람음"
+
+    def pick(self, parent, selected, on_pick):
+        self.selected, self.on_pick = selected, on_pick
+
+
 class EditorTest(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()
         self.root.withdraw()
         self.saved = []
+        self.sounds = FakeSounds()
 
     def tearDown(self):
         self.root.destroy()
@@ -23,7 +35,7 @@ class EditorTest(unittest.TestCase):
         gc.collect()
 
     def open(self, draft, is_new=False, on_save=None):
-        dlg = EditorDialog(self.root, draft, ["bell.wav"], is_new, on_save or (lambda d, e: self.saved.append((d, e))))
+        dlg = EditorDialog(self.root, draft, self.sounds, is_new, on_save or (lambda d, e: self.saved.append((d, e))))
         self.root.update_idletasks()
         return dlg
 
@@ -37,13 +49,13 @@ class EditorTest(unittest.TestCase):
         self.assertTrue(dlg.enable_var.get())
         dlg.type_var.set("dynamic_chain")
         self.root.update_idletasks()
-        self.assertEqual(dlg.anchor_frame.winfo_manager(), "")
-        self.assertNotEqual(dlg.chain_frame.winfo_manager(), "")
+        self.assertFalse(dlg.page.is_visible(dlg.anchor_frame))
+        self.assertTrue(dlg.page.is_visible(dlg.chain_frame))
         self.assertFalse(dlg.enable_var.get())
         dlg.type_var.set("static")
         self.root.update_idletasks()
-        self.assertNotEqual(dlg.anchor_frame.winfo_manager(), "")
-        self.assertEqual(dlg.chain_frame.winfo_manager(), "")
+        self.assertTrue(dlg.page.is_visible(dlg.anchor_frame))
+        self.assertFalse(dlg.page.is_visible(dlg.chain_frame))
         self.assertTrue(dlg.enable_var.get())
 
     def test_save_error_shown(self):
@@ -51,7 +63,7 @@ class EditorTest(unittest.TestCase):
             raise ValueError("x")
         dlg = self.open(chain_draft(), on_save=bad)
         dlg.save()
-        self.assertEqual(dlg.error_label.cget("text"), "x")
+        self.assertEqual(dlg.error_text(), "x")
         self.assertTrue(dlg.winfo_exists())
 
     def test_save_calls_back_and_closes(self):
@@ -60,19 +72,59 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(self.saved, [(chain_draft(), True)])
         self.assertFalse(dlg.winfo_exists())
 
-    def test_bad_hour_shown_as_error(self):
+    def test_ampm_wheel_changes_hour(self):
+        dlg = self.open(Draft("static", "", 11, 0, [], True, "", None, [], 300))
+        dlg.step_hour(1)
+        self.assertEqual(dlg.hour_var.get(), 12)
+        self.assertEqual((dlg.ampm_btn.text, dlg.hour_label.cget("text")), ("오후", "12"))
+        dlg.step_hour(-13)
+        self.assertEqual(dlg.hour_var.get(), 23)
+        dlg.toggle_ampm()
+        self.assertEqual(dlg.hour_var.get(), 11)
+        dlg.step_minute(-1)
+        self.assertEqual(dlg.minute_var.get(), 59)  # 분은 순환
+
+    def test_day_buttons_sunday_first(self):
         dlg = self.open(chain_draft())
-        dlg.hour_var.set("25")
-        dlg.save()
-        self.assertIn("0~23", dlg.error_label.cget("text"))
-        self.assertEqual(self.saved, [])
+        self.assertEqual(list(dlg.day_buttons), [6, 0, 1, 2, 3, 4, 5])
+        dlg.day_buttons[6].set(True)
+        self.assertEqual(dlg.read_draft().days, [0, 1, 2, 3, 4, 6])
+
+    def test_snooze_row_updates(self):
+        dlg = self.open(chain_draft())
+        dlg.set_snooze(90)
+        self.assertEqual(dlg.read_draft().snooze_sec, 90)
+        self.assertEqual(dlg.snooze_label.cget("text"), "1분 30초 ›")
+
+    def test_sound_row_picks(self):
+        dlg = self.open(chain_draft())
+        dlg.pick_anchor_sound()
+        self.sounds.on_pick("bell.wav")
+        self.assertEqual(dlg.read_draft().anchor_sound, "bell.wav")
+        self.assertEqual(dlg.sound_label.cget("text"), "bell.wav ›")
 
     def test_step_move_up(self):
         dlg = self.open(chain_draft())
-        dlg.steps_tree.selection_set(dlg.steps_tree.get_children()[1])
-        dlg.move_step(-1)
+        dlg.move_step(1, -1)
         self.assertEqual([s.label for s in dlg.read_draft().steps], ["출발", "씻기"])
-        self.assertEqual(dlg.steps_tree.selection(), (dlg.steps_tree.get_children()[0],))
+        dlg.move_step(0, -1)  # 맨 위에서 위로: 그대로
+        self.assertEqual([s.label for s in dlg.read_draft().steps], ["출발", "씻기"])
+
+    def test_step_switch_toggles_enabled(self):
+        dlg = self.open(chain_draft())
+        dlg.step_rows[1].switch.set_and_notify(True)
+        self.assertTrue(dlg.read_draft().steps[1].enabled)
+
+    def test_step_dialog_validates_duration(self):
+        got = []
+        sd = StepDialog(self.root, StepDraft("a", "10분"), self.sounds, got.append, "체인 알람 수정")
+        sd.dur_var.set("abc")
+        sd.ok()
+        self.assertEqual(got, [])
+        self.assertNotEqual(sd.error_label.cget("text"), "")
+        sd.dur_var.set("5m")
+        sd.ok()
+        self.assertEqual(got[0].duration, "5m")
 
 
 if __name__ == "__main__":

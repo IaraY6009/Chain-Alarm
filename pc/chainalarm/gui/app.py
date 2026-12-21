@@ -155,7 +155,7 @@ class GuiApp:
         return self.root if self.main.visible() else None
 
     def sounds_access(self):
-        return soundlib.ordered(self.store)
+        return _MenuSounds(self.store)
 
     def open_sounds(self) -> None:
         pass  # 알람음 화면은 다음 단계에서 연결
@@ -295,6 +295,25 @@ class GuiApp:
                                  f"{self.store.dir / 'error.log'}", parent=self.root)
         except tk.TclError:
             pass
+
+
+class _MenuSounds:
+    """편집 창의 알람음 고르기(임시: 팝업 메뉴). 알람음 화면이 생기면 그것으로 바꾼다."""
+
+    def __init__(self, store: Store):
+        self.store = store
+
+    def display(self, name: str | None) -> str:
+        return "기본 알람음" if name is None else name
+
+    def pick(self, parent: tk.Misc, selected: str | None, on_pick) -> None:
+        m = tk.Menu(parent, tearoff=False)
+        for n in [None, *soundlib.ordered(self.store)]:
+            m.add_radiobutton(label=self.display(n), command=lambda n=n: on_pick(n))
+        try:
+            m.tk_popup(*parent.winfo_pointerxy())
+        finally:
+            m.grab_release()
 
 
 def _error_box(text: str) -> None:

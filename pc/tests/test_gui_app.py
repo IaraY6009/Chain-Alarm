@@ -84,7 +84,7 @@ class GuiAppTest(unittest.TestCase):
 
     def test_ring_window_usable_while_editor_open(self):
         self.app.show()
-        dlg = EditorDialog(self.root, draft_from(None), [], True, lambda d, e: None)
+        dlg = EditorDialog(self.root, draft_from(None), self.app.sounds_access(), True, lambda d, e: None)
         self.root.update()
         self.assertIsNotNone(self.root.grab_current())  # 편집 창이 입력을 잡고 있다
         self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
@@ -99,7 +99,7 @@ class GuiAppTest(unittest.TestCase):
         self.app.show()
         self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
         self.root.update()
-        dlg = EditorDialog(self.root, draft_from(None), [], True, lambda d, e: None)
+        dlg = EditorDialog(self.root, draft_from(None), self.app.sounds_access(), True, lambda d, e: None)
         self.root.update()
         self.assertIsNone(self.root.grab_current())
         dlg.destroy()

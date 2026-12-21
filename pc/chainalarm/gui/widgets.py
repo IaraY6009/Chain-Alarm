@@ -90,8 +90,17 @@ class Page(tk.Canvas):
         self._content_h = 0
         self.configure(yscrollincrement=px(self, 24))
         self.bind("<Configure>", lambda _e: self.request_layout())
+        self.bind("<Destroy>", self._on_destroy, add="+")
         _pages.add(self)
         _install_wheel(self._root())
+
+    def _on_destroy(self, e) -> None:
+        if e.widget is self and self._pending is not None:
+            try:
+                self.after_cancel(self._pending)
+            except tk.TclError:
+                pass
+            self._pending = None
 
     # ---- 블록 추가 ----
 
@@ -476,3 +485,77 @@ def divider(parent: tk.Misc) -> tk.Frame:
 def label(parent, text: str = "", size: int = 10, bold: bool = False, fg: str = TEXT, bg: str = CARD,
           **kw) -> tk.Label:
     return tk.Label(parent, text=text, font=theme.font(size, bold), fg=fg, bg=bg, bd=0, **kw)
+
+
+def entry(parent, var: tk.StringVar, width: int = 20, size: int = 11, justify: str = "left") -> tk.Entry:
+    """옅은 회색 바탕의 입력 칸(포커스 시 강조색 테두리)."""
+    return tk.Entry(parent, textvariable=var, width=width, font=theme.font(size), relief="flat", bd=6,
+                    bg="#F3F4F7", fg=TEXT, insertbackground=TEXT, highlightthickness=1,
+                    highlightbackground=DIVIDER, highlightcolor=ACCENT, justify=justify)
+
+
+def nav_row(parent, title: str, command: Callable[[], None]) -> tk.Label:
+    """'알람음      기본 알람음 ›' 처럼 눌러서 들어가는 설정 줄. 값 표시 Label을 돌려준다."""
+    row = tk.Frame(parent, bg=CARD, cursor="hand2")
+    row.pack(fill="x", pady=8)
+    t = label(row, title, 11)
+    t.pack(side="left")
+    v = label(row, "", 10, fg=ACCENT, cursor="hand2")
+    v.pack(side="right")
+    for w in (row, t, v):
+        w.bind("<Button-1>", lambda _e: command())
+    return v
+
+
+def switch_row(parent, title: str, value: bool, command: Callable[[bool], None] | None = None) -> "Switch":
+    row = tk.Frame(parent, bg=CARD)
+    row.pack(fill="x", pady=6)
+    label(row, title, 11).pack(side="left")
+    s = Switch(row, value, command)
+    s.pack(side="right")
+    return s
+
+
+def field_row(parent, title: str, var: tk.StringVar, hint: str = "") -> tk.Entry:
+    row = tk.Frame(parent, bg=CARD)
+    row.pack(fill="x", pady=6)
+    label(row, title, 11).pack(anchor="w")
+    e = entry(row, var)
+    e.pack(fill="x", pady=(4, 0))
+    if hint:
+        label(row, hint, 9, fg=theme.SUB).pack(anchor="w", pady=(2, 0))
+    return e
+
+
+class DialogBase(tk.Toplevel):
+    """갤럭시 스타일 대화상자: 스크롤 Page + 아래 고정 '취소 | 확인' 막대."""
+
+    def __init__(self, parent: tk.Misc, title: str, width: int, height: int):
+        super().__init__(parent)
+        self.withdraw()
+        self.title(title)
+        self.geometry(f"{px(self, width)}x{px(self, height)}")
+        self.minsize(px(self, 340), px(self, 300))
+        self.bottom = tk.Frame(self, bg=theme.BG_BOTTOM)
+        self.bottom.pack(side="bottom", fill="x")
+        self.page = Page(self)
+        self.page.pack(fill="both", expand=True)
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def add_buttons(self, ok_text: str, on_ok: Callable[[], None], cancel_text: str = "취소") -> PillButton:
+        inner = tk.Frame(self.bottom, bg=theme.BG_BOTTOM)
+        inner.pack(fill="x", padx=px(self, 16), pady=px(self, 12))
+        PillButton(inner, cancel_text, self.destroy, kind="plain", bg=theme.BG_BOTTOM).pack(
+            side="left", expand=True, fill="x", padx=(0, px(self, 6)))
+        ok = PillButton(inner, ok_text, on_ok, bg=theme.BG_BOTTOM)
+        ok.pack(side="left", expand=True, fill="x", padx=(px(self, 6), 0))
+        return ok
+
+    def finish_open(self, parent: tk.Misc) -> None:
+        from .common import center, modal
+        center(self, parent)
+        self.deiconify()
+        modal(self, parent)
+
+    def add_error(self) -> TextBlock:
+        return self.page.add_text("", 10, fill=theme.ERROR)
