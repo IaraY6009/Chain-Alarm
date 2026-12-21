@@ -95,6 +95,32 @@ class WidgetTest(unittest.TestCase):
         w.event_generate("<ButtonPress-1>", x=5, y=5)
         w.event_generate("<ButtonRelease-1>", x=5, y=5)
 
+    def test_pill_keyboard_invokes_and_respects_hold(self):
+        got = []
+        b = widgets.PillButton(self.root, "완료", lambda: got.append(1))
+        b.pack()
+        self.root.update()
+        self.assertTrue(int(b.cget("takefocus")))
+        b.focus_force()  # Tab으로 초점이 온 상태
+        self.root.update()
+        b.event_generate("<KeyPress-space>")
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, [1, 1])
+        b.hold_clicks(10)
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, [1, 1])
+
+    def test_pill_key_does_not_reach_window_binding(self):
+        """단추에서 Enter를 누르면 그 단추만 실행되고, 창의 Enter(확인) 바인딩까지 가지 않는다."""
+        got = []
+        self.root.bind("<Return>", lambda _e: got.append("window"))
+        b = widgets.PillButton(self.root, "취소", lambda: got.append("button"))
+        b.pack()
+        b.focus_force()
+        self.root.update()
+        b.event_generate("<KeyPress-Return>")
+        self.assertEqual(got, ["button"])
+
     def test_buttons_ignore_release_without_press(self):
         """다른 곳에서 누른 마우스를 단추 위에서 떼면(창이 포인터 아래 새로 뜬 경우 등) 눌리지 않는다."""
         got = []

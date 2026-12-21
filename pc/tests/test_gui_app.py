@@ -97,6 +97,29 @@ class GuiAppTest(unittest.TestCase):
         self.root.update()
         self.assertIsNone(self.app.controller.current())
 
+    def test_ring_buttons_work_from_keyboard(self):
+        self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
+        self.root.update()
+        b = self.app.ring.complete_btn
+        self.assertTrue(int(b.cget("takefocus")))
+        b.focus_force()
+        self.root.update()
+        b.event_generate("<KeyPress-Return>")  # 뜬 직후에는 키도 무시
+        self.root.update()
+        self.assertIsNotNone(self.app.controller.current())
+        b.hold_clicks(0)
+        b.event_generate("<KeyPress-space>")
+        self.root.update()
+        self.assertIsNone(self.app.controller.current())
+
+    def test_menu_order_matches_spec(self):
+        m = self.app.main.menu
+        labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) != "separator"]
+        want = ["가져오기", "내보내기", "알람음 관리", "사용 설명 보기", "업데이트 확인", "Windows 시작 시 실행", "정보", "종료"]
+        self.assertEqual(len(labels), len(want))
+        for got, w in zip(labels, want):
+            self.assertTrue(got.startswith(w), (got, w))
+
     def test_ring_window_close_button_keeps_window(self):
         self.app.controller.on_ring(Ring(datetime(2026, 12, 21, 7, 30), "s1", 0))
         self.root.update()

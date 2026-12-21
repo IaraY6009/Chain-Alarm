@@ -62,10 +62,25 @@ def modal(win: tk.Toplevel, parent: tk.Misc) -> None:
     if parent.winfo_viewable():
         win.transient(parent)
         win.deiconify()  # 보이는 창에 transient를 걸면 Windows에서 다시 숨겨지는 경우가 있어 다시 띄운다
-    root = win._root()
-    if any(getattr(w, "never_blocked", False) and w.winfo_viewable() for w in root.winfo_children()):
+    if _ring_visible(win):
         return  # 알람 창이 떠 있으면 입력을 잡지 않는다(완료/미루기 단추가 막히지 않게)
+    prev = win.grab_current()  # 이 창을 연 대화상자(편집 창 등)가 잡고 있던 입력
     try:
         win.grab_set()
     except tk.TclError:
-        pass
+        return
+    if prev is not None and prev is not win:
+        def restore(e: tk.Event) -> None:
+            # Tk의 입력 잡기는 하나뿐이라, 위에 뜬 창이 닫히면 아래 대화상자에 다시 걸어 준다.
+            if e.widget is not win:
+                return
+            try:
+                if prev.winfo_exists() and prev.winfo_viewable() and not _ring_visible(prev):
+                    prev.grab_set()
+            except tk.TclError:
+                pass
+        win.bind("<Destroy>", restore, add="+")
+
+
+def _ring_visible(w: tk.Misc) -> bool:
+    return any(getattr(c, "never_blocked", False) and c.winfo_viewable() for c in w._root().winfo_children())

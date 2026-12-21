@@ -327,9 +327,10 @@ class PillButton(tk.Canvas):
                  big: bool = False, bg: str = CARD, width: int | None = None):
         self.big = big
         h = px(parent, 52 if big else 38)
-        super().__init__(parent, height=h, bd=0, highlightthickness=0, bg=bg, cursor="hand2")
+        super().__init__(parent, height=h, bd=0, highlightthickness=0, bg=bg, cursor="hand2", takefocus=1)
         self.text, self.command, self.kind, self.enabled = text, command, kind, True
         self._hover = False
+        self._focus = False
         self._pressed = False  # 이 단추 위에서 누른 경우에만 뗄 때 실행(다른 곳에서 누르고 여기서 떼면 무시)
         self._hold_until = 0.0
         f = theme.font(15 if big else 11, bold=True)
@@ -343,11 +344,25 @@ class PillButton(tk.Canvas):
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<ButtonRelease-1>", self._release)
+        # 키보드: Tab으로 옮겨 와서 Space/Enter로 누른다(알람 창도 마우스 없이 다룰 수 있게)
+        self.bind("<KeyPress-space>", self._key)
+        self.bind("<KeyPress-Return>", self._key)
+        self.bind("<FocusIn>", lambda _e: self._set_focus(True))
+        self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self._draw()
 
     def _set_hover(self, v: bool) -> None:
         self._hover = v
         self._draw()
+
+    def _set_focus(self, v: bool) -> None:
+        self._focus = v
+        self._draw()
+
+    def _key(self, _e) -> str:
+        if time.monotonic() >= self._hold_until:
+            self.invoke()
+        return "break"  # 창의 Enter(확인) 바인딩까지 가지 않게
 
     def hold_clicks(self, sec: float) -> None:
         """지금부터 sec초 동안 마우스 클릭을 무시한다(창이 포인터 아래 갑자기 뜰 때 잘못 눌림 방지)."""
@@ -375,6 +390,11 @@ class PillButton(tk.Canvas):
             self._pill = theme.pill(self, w, h, fill)
             self.create_image(0, 0, image=self._pill, anchor="nw")
         self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self._font)
+        if self._focus and self.enabled:  # 키보드 초점 표시: 글자 아래 밑줄
+            import tkinter.font as tkfont
+            tw = tkfont.Font(root=self._root(), font=self._font).measure(self.text)
+            y = h / 2 + px(self, 11 if self.big else 9)
+            self.create_line(w / 2 - tw / 2, y, w / 2 + tw / 2, y, fill=fg, width=max(1, px(self, 2)))
 
     def invoke(self) -> None:
         if self.enabled and self.command:

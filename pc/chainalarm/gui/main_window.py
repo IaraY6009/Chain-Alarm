@@ -157,11 +157,11 @@ class MainWindow:
         m.add_command(label="알람음 관리", command=self.app.open_sounds)
         m.add_command(label="사용 설명 보기", command=self.app.open_tutorial)
         m.add_separator()
+        m.add_command(label=f"업데이트 확인 (현재 v{__version__})", command=self.app.check_update_manual)
         self.autostart_var = tk.BooleanVar(master=self.root, value=self.app.autostart_enabled())
         m.add_checkbutton(label="Windows 시작 시 실행", variable=self.autostart_var,
                           command=lambda: self.app.request_autostart(self.autostart_var.get()),
                           state="normal" if self.app.can_autostart() else "disabled")
-        m.add_command(label=f"업데이트 확인 (현재 v{__version__})", command=self.app.check_update_manual)
         m.add_command(label="정보", command=self.about)
         m.add_separator()
         m.add_command(label="종료", command=self.app.confirm_quit)
