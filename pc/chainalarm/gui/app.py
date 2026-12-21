@@ -23,6 +23,7 @@ from .common import setup_style
 from .main_window import MainWindow
 from .ring_window import RingWindow
 from .sound_screen import SoundScreen
+from .tutorial import TutorialWindow
 from .sound_screen import display as sound_display
 
 EVENT = "<<ChainAlarm>>"
@@ -40,6 +41,8 @@ class GuiApp:
         self._update_error: str | None = None
         self._updating = False
         self._closed = False
+        self._prompted = False  # 첫 표시 안내(튜토리얼·시작 프로그램 고지)를 이번 실행에서 처리했는지
+        self.tutorial: TutorialWindow | None = None
         self.settings = settings.load(store.dir)
 
         self.root = tk.Tk()
@@ -141,6 +144,29 @@ class GuiApp:
         except tk.TclError:
             pass
         self.main.refresh()
+        if not self._prompted:
+            self._prompted = True
+            self.root.after_idle(self._first_show_prompts)
+
+    def _first_show_prompts(self) -> None:
+        """처음 창이 보일 때 한 번: 튜토리얼(본 적 없으면) -> 시작 프로그램 고지(아직 안 했으면)."""
+        if self._closed:
+            return
+        if not self.settings.get("tutorial_shown"):
+            self.open_tutorial(after=self._autostart_notice)
+        else:
+            self._autostart_notice()
+
+    def _autostart_notice(self) -> None:
+        if self._closed or self.settings.get("autostart_notice_shown"):
+            return
+        if not (self.can_autostart() and self.autostart_enabled()):
+            return
+        self.settings["autostart_notice_shown"] = True
+        self._save_settings()
+        self.info("시작 프로그램", "Chain Alarm은 PC를 켤 때 자동으로 실행되도록 Windows 시작 프로그램에 "
+                  "등록되었습니다.\n알람이 제때 울리려면 켜 두는 것을 권장합니다.\n\n"
+                  "⋮ 메뉴 > 'Windows 시작 시 실행'에서 끌 수 있습니다.")
 
     def _on_map(self, e) -> None:
         if e.widget is self.root:
@@ -164,10 +190,27 @@ class GuiApp:
     def open_sounds(self) -> None:
         SoundScreen(self.root, self.store, self.preview, mode="manage", on_change=self.data_changed)
 
-    def open_tutorial(self) -> None:
-        pass  # 사용 설명은 다음 단계에서 연결
+    def open_tutorial(self, after=None) -> None:
+        if self.tutorial is not None and self.tutorial.winfo_exists():
+            self.tutorial.lift()
+            return
+
+        def closed() -> None:
+            self.tutorial = None
+            if not self.settings.get("tutorial_shown"):
+                self.settings["tutorial_shown"] = True
+                self._save_settings()
+            if after:
+                after()
+        self.tutorial = TutorialWindow(self.root, closed)
 
     def request_autostart(self, on: bool) -> None:
+        """끌 때는 경고하고 동의를 받는다. 켤 때는 바로."""
+        if not on and self.autostart_enabled():
+            if not self.confirm("시작 프로그램", "시작 프로그램에서 빼면 PC를 켠 뒤 Chain Alarm을 직접 실행하기 "
+                                "전까지 알람이 울리지 않습니다.\n그래도 끌까요?"):
+                self.main.autostart_var.set(True)
+                return
         self.set_autostart(on)
 
     def data_changed(self) -> None:

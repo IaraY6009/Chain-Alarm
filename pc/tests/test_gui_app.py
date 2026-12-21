@@ -6,6 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 from chainalarm.editing import draft_from
+from unittest import mock
+
+from chainalarm import settings, winsys
 from chainalarm.gui.app import GuiApp
 from chainalarm.gui.editor import EditorDialog
 from chainalarm.model import Anchor, Step, Template
@@ -37,6 +40,7 @@ class GuiAppTest(unittest.TestCase):
         self.store.save()
         self.app = GuiApp(self.store, start_hidden=True, player=FakePlayer(), use_tray=False,
                           check_updates=False)
+        self.app.settings["tutorial_shown"] = True  # 다른 테스트에서 튜토리얼이 뜨지 않게
         self.app.start()
         self.root = self.app.root
 
@@ -203,6 +207,65 @@ class GuiAppTest(unittest.TestCase):
         self.root.update()
         self.assertEqual(dlg.state(), "normal")  # 보이지 않는 채 입력만 잡으면 앱이 멈춘 것처럼 된다
         dlg.destroy()
+
+    def test_first_show_opens_tutorial_once(self):
+        self.app.settings.pop("tutorial_shown")
+        self.app.show()
+        self.root.update()
+        self.assertIsNotNone(self.app.tutorial)
+        self.app.tutorial.skip()
+        self.root.update()
+        self.assertIsNone(self.app.tutorial)
+        self.assertTrue(settings.load(self.store.dir)["tutorial_shown"])
+        self.app.on_close()
+        self.app.show()
+        self.root.update()
+        self.assertIsNone(self.app.tutorial)
+
+    def test_hidden_start_shows_nothing_until_show(self):
+        self.app.settings.pop("tutorial_shown")
+        self.root.update()
+        self.assertIsNone(self.app.tutorial)
+
+    def test_open_tutorial_from_menu(self):
+        self.app.show()
+        self.app.open_tutorial()
+        self.assertIsNotNone(self.app.tutorial)
+        first = self.app.tutorial
+        self.app.open_tutorial()  # 이미 열려 있으면 새로 만들지 않는다
+        self.assertIs(self.app.tutorial, first)
+        first.skip()
+
+    def test_autostart_off_needs_confirm(self):
+        calls = []
+        self.app.can_autostart = lambda: True
+        with mock.patch.object(winsys, "set_autostart", lambda on, exe: calls.append(on)), \
+                mock.patch.object(winsys, "autostart_enabled", lambda: True):
+            self.app.confirm = lambda *a: False
+            self.app.request_autostart(False)
+            self.assertEqual(calls, [])
+            self.assertTrue(self.app.main.autostart_var.get())  # 취소하면 체크 복원
+            self.app.confirm = lambda *a: True
+            self.app.request_autostart(False)
+            self.assertEqual(calls, [False])
+            self.app.confirm = lambda *a: self.fail("켜기는 확인 없이")
+            self.app.request_autostart(True)
+            self.assertEqual(calls, [False, True])
+
+    def test_autostart_notice_once(self):
+        shown = []
+        self.app.can_autostart = lambda: True
+        self.app.autostart_enabled = lambda: True
+        self.app.info = lambda title, text: shown.append(text)
+        self.app.show()
+        self.root.update()
+        self.assertEqual(len(shown), 1)
+        self.assertIn("시작 프로그램", shown[0])
+        self.app.on_close()
+        self.app.show()
+        self.root.update()
+        self.assertEqual(len(shown), 1)
+        self.assertTrue(settings.load(self.store.dir)["autostart_notice_shown"])
 
     def test_close_hides_and_keeps_running(self):
         self.app.show()
