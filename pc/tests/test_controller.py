@@ -16,9 +16,11 @@ from chainalarm.store import Store
 class FakePlayer:
     def __init__(self):
         self.calls = []
+        self.paths = []
 
     def play_loop(self, path):
         self.calls.append("play")
+        self.paths.append(Path(path).name)
 
     def stop(self):
         self.calls.append("stop")
@@ -50,6 +52,27 @@ class ControllerTest(unittest.TestCase):
         self.assertGreaterEqual(self.notified, 1)
         self.assertEqual(self.player.calls, ["play"])
         self.assertEqual(self.c.label(r), ("약", "아침", None, 420))
+
+    def test_snoozed_ring_plays_renamed_then_default_sound(self):
+        from chainalarm import soundlib
+        (self.store.sounds_dir / "bell.wav").write_bytes(b"x")
+        self.store.templates[0].anchor.sound = "bell.wav"
+        self.store.save()
+        r = Ring(datetime(2026, 12, 21, 8), "t", 0)
+        self.c.on_ring(r)
+        self.c.snooze(r, 90)  # 미루기 대기 중에 이름을 바꾸고, 다시 울릴 때 새 이름으로
+        soundlib.rename(self.store, "bell.wav", "종")
+        self.c.on_ring(Ring(datetime(2026, 12, 21, 8, 1, 30), "t", 0))
+        self.assertEqual(self.player.paths[-1], "종.wav")
+        self.c.snooze(self.c.current(), 90)
+        soundlib.delete(self.store, "종.wav")
+        self.c.on_ring(Ring(datetime(2026, 12, 21, 8, 3), "t", 0))
+        self.assertEqual(self.player.paths[-1], "default.wav")
+
+    def test_start_purges_deleted_sound_leftovers(self):
+        (self.store.sounds_dir / "x.wav.deleting").write_bytes(b"x")
+        self.c.start()
+        self.assertFalse((self.store.sounds_dir / "x.wav.deleting").exists())
 
     def test_second_ring_queued_and_sound_stops_after_last(self):
         r1 = Ring(datetime(2026, 12, 21, 8), "t", 0)

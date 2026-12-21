@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import errlog, updater
+from . import errlog, soundlib, updater
 from .engine import Engine
 from .schedule import Ring
 from .sound import Player, ensure_default, resolve
@@ -34,6 +34,7 @@ class AlarmController:
     # ----- 엔진 -----
     def start(self) -> None:
         ensure_default(self.store.sounds_dir)
+        soundlib.purge_trash(self.store)
         missed = self.engine.startup()
         for r in self.engine.unanswered():  # 응답 없이 종료된 알람은 다시 울린다(엔진 시작 전: 중복 방지)
             self.on_ring(r)

@@ -31,6 +31,12 @@ class SnoozeTextTest(unittest.TestCase):
         self.assertEqual([format_snooze(s) for s in (300, 90, 60, 1800, 75)],
                          ["5분", "1분 30초", "1분", "30분", "1분 15초"])
 
+    def test_parse_snooze_rejects_non_ascii_digits(self):
+        for m, s in (("²", ""), ("1", "٣"), ("５", "")):
+            with self.assertRaises(ValueError) as cm:
+                parse_snooze(m, s)
+            self.assertEqual(str(cm.exception), "분과 초는 숫자로 입력해 주세요.")
+
     def test_parse_snooze(self):
         self.assertEqual(parse_snooze("1", "30"), 90)
         self.assertEqual(parse_snooze(" 5 ", ""), 300)

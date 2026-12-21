@@ -61,6 +61,35 @@ class SoundLibTest(unittest.TestCase):
                 soundlib.rename(self.store, "a.wav", stem)
         self.assertTrue((self.sounds / "a.wav").exists())
 
+    def test_rename_case_only(self):
+        self.assertEqual(soundlib.rename(self.store, "a.wav", "A"), "A.wav")
+        self.assertIn("A.wav", soundlib.ordered(self.store))
+        self.assertNotIn("a.wav", [p.name for p in self.sounds.iterdir()])
+        self.assertEqual(self.store.templates[0].anchor.sound, "A.wav")
+
+    def test_rename_save_failure_rolls_back(self):
+        with mock.patch.object(self.store, "save", side_effect=OSError("locked")):
+            with self.assertRaises(ValueError) as cm:
+                soundlib.rename(self.store, "a.wav", "x")
+        self.assertIn("저장하지 못했습니다", str(cm.exception))
+        self.assertTrue((self.sounds / "a.wav").exists())
+        self.assertFalse((self.sounds / "x.wav").exists())
+        self.assertEqual(self.store.templates[0].anchor.sound, "a.wav")
+        self.assertEqual(self.store.templates[0].steps[0].sound, "a.wav")
+
+    def test_rename_order_write_failure_still_renames(self):
+        with mock.patch.object(soundlib, "_write_order", side_effect=OSError("locked")):
+            self.assertEqual(soundlib.rename(self.store, "a.wav", "x"), "x.wav")
+        self.assertIn("x.wav", soundlib.ordered(self.store))
+
+    def test_delete_save_failure_keeps_file_and_refs(self):
+        with mock.patch.object(self.store, "save", side_effect=OSError("locked")):
+            with self.assertRaises(ValueError):
+                soundlib.delete(self.store, "a.wav")
+        self.assertTrue((self.sounds / "a.wav").exists())
+        self.assertEqual(self.store.templates[0].anchor.sound, "a.wav")
+        self.assertEqual(soundlib.ordered(self.store), ["a.wav", "b.mp3", "c.wav"])
+
     def test_rename_same_name_is_noop(self):
         self.assertEqual(soundlib.rename(self.store, "a.wav", "a"), "a.wav")
 
@@ -78,10 +107,22 @@ class SoundLibTest(unittest.TestCase):
         with mock.patch.object(Path, "replace", side_effect=PermissionError("busy")), \
                 self.assertRaises(soundlib.SoundBusyError):
             soundlib.rename(self.store, "a.wav", "x")
-        with mock.patch.object(Path, "unlink", side_effect=PermissionError("busy")), \
+        with mock.patch.object(Path, "replace", side_effect=PermissionError("busy")), \
                 self.assertRaises(soundlib.SoundBusyError):
-            soundlib.delete(self.store, "a.wav")
+            soundlib.delete(self.store, "a.wav")  # 열려 있는(재생 중) 파일은 옮길 수도 없다
         self.assertEqual(self.store.templates[0].anchor.sound, "a.wav")
+        self.assertTrue((self.sounds / "a.wav").exists())
+
+    def test_delete_leftover_is_hidden(self):
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("busy")):
+            soundlib.delete(self.store, "a.wav")
+        self.assertNotIn("a.wav.deleting", soundlib.ordered(self.store))
+        self.assertIsNone(self.store.templates[0].anchor.sound)
+
+    def test_purge_trash_removes_leftovers(self):
+        (self.sounds / "old.wav.deleting").write_bytes(b"x")
+        soundlib.purge_trash(self.store)
+        self.assertFalse((self.sounds / "old.wav.deleting").exists())
         self.assertTrue((self.sounds / "a.wav").exists())
 
     def test_default_protected(self):
